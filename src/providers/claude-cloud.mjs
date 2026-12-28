@@ -81,10 +81,9 @@ if [ $(( $(date +%s) - $(stat -c %Y $seen) )) -gt ${silence} ]; then echo '{"tex
 else echo 'Nothing yet. Run it again.'; fi`;
 
 /** What the session has to know, because no bridge stands beside it. */
-export const rules = ({ key, channel, prefix, branch, base, silence, reference }) => `You work on one Jira ticket for Ticket Relay. People follow you in one Slack channel, and can open this session in the Claude app.
+export const rules = ({ channel, prefix, branch, base, silence, reference }) => `You work on one Jira ticket for Ticket Relay. People follow you in one Slack channel, and can open this session in the Claude app.
 
 How you work here:
-- If you have a tool that renames this session, first name it \`${key}\` and the ticket's title, so that people find it in the app.
 - Work only on the branch \`${branch}\`. Run \`git fetch origin\` first. If \`origin/${branch}\` exists, check it out; if not, create it from ${base ? '`origin/' + base + '`' : 'the default branch'}. Commit finished work and push it to that same branch, never by force. Do not use another branch, and do not open a pull request unless somebody asks.
 - The Slack channel has the ID ${channel}. At the end of every step, post one message there with your Slack tool: what you did, what you found, what you need from people. At most about 15 lines. Ask questions there too, with a short numbered list of choices. Never start a message with "${prefix}".
 - When a step that others wait for is finished, add a line of its own that starts with "Milestone:".

@@ -39,6 +39,8 @@ and write to it there. The bridge still runs as a job, but only between Slack an
 
 - It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
 - The session posts its answers itself, through its Slack connector, so they appear in its person's name.
+- The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
+  needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
 - Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
   holds only the timestamps of the messages, never their text, because a repository can be public.
 - Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
