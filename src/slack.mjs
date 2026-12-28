@@ -36,6 +36,15 @@ export function slackClient(token, api = process.env.SLACK_API_URL ?? 'https://s
       return ts;
     },
 
+    /** Say again what an agent wrote in a thread. Its text is in Slack's own notation already. */
+    repeat: (channel, text) => call('chat.postMessage', { channel, text: quiet(text), unfurl_links: false, unfurl_media: false }, { safe: false }),
+
+    /** Messages in a thread after `oldest`, oldest first. */
+    async replies(channel, thread, oldest) {
+      const { messages } = await call('conversations.replies', { channel, ts: thread, oldest, limit: 200 });
+      return messages.filter((message) => message.ts > oldest && message.ts !== thread).sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    },
+
     react: (channel, timestamp, name) => call('reactions.add', { channel, timestamp, name }).catch(() => {}),
 
     /** Messages after `oldest`, oldest first, replies in threads not included. */

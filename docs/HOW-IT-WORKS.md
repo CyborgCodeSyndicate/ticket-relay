@@ -38,7 +38,8 @@ With the agent `claude-cloud` the session runs on Anthropic's machines, and peop
 and write to it there. The bridge still runs as a job, but only between Slack and the session:
 
 - It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
-- The session posts its answers itself, through its Slack connector, so they appear in its person's name.
+- The session writes its answers into one thread, through its Slack connector and so in its person's name. The bot
+  repeats them in the channel. So the session needs no Slack token of its own.
 - The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
   needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
 - Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
@@ -95,7 +96,7 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 2. A permission request that is answered after ten minutes.
 3. `tend` on its schedule; the move to a new run after `session.maxHours` (set it to 0.1).
 4. A Codex access token, and API keys.
-5. `claude-cloud` after a pause, and when a run hands over to the next. The start, commands from Slack and the push
+5. `claude-cloud` after a pause, and when a run hands over to the next. From the label to the closing summary it
    worked with the real Claude app.
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 

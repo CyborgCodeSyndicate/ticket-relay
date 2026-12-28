@@ -35,6 +35,14 @@ export async function startServices() {
     return message;
   };
 
+  /** What an agent elsewhere writes, in its person's name, into the thread the bridge gave it. */
+  world.answer = (key, user, text) => {
+    const { messages } = world.channelOf(key);
+    const thread = messages.findLast((m) => m.bot_id && m.text.includes('answers in this thread')).ts;
+    messages.push({ type: 'message', user, text: text + '\n*Sent using* Claude', thread_ts: thread, ts: stamp() });
+    return thread;
+  };
+
   const jira = (method, url, body) => {
     const route = url.pathname.replace('/rest/api/2/', '');
     if (route === 'myself') return { displayName: 'Relay service' };
@@ -96,16 +104,18 @@ export async function startServices() {
       }
       case 'chat.postMessage': {
         if (!channel) return 'channel_not_found';
-        if (!p.markdown_text || p.markdown_text.length > 12_000) return 'msg_too_long';
+        const said = p.markdown_text ?? p.text;
+        if (!said || said.length > 12_000) return 'msg_too_long';
         const ts = stamp();
-        channel.messages.push({ type: 'message', bot_id: 'B1', user: 'UBOT', text: p.markdown_text, ts });
+        channel.messages.push({ type: 'message', bot_id: 'B1', user: 'UBOT', text: said, ts });
         return { ts };
       }
       case 'reactions.add': channel.reactions.push([p.timestamp, p.name]); return {};
       case 'conversations.history': {
-        const newest = channel.messages.filter((m) => m.ts > (p.oldest ?? '0')).slice(-Number(p.limit)).reverse();
+        const newest = channel.messages.filter((m) => !m.thread_ts && m.ts > (p.oldest ?? '0')).slice(-Number(p.limit)).reverse();
         return { messages: newest };
       }
+      case 'conversations.replies': return { messages: channel.messages.filter((m) => (m.ts === p.ts) || (m.thread_ts === p.ts && m.ts > (p.oldest ?? '0'))) };
       default: return 'unknown_method';
     }
   };

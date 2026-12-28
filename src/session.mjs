@@ -115,7 +115,7 @@ export async function runSession(context, request) {
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
-      place: { key, channel, prefix, branch: work.branch, base: config.git.base, silence: (host.idleMinutes + 60) * 60 },
+      place: { thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, silence: (host.idleMinutes + 60) * 60 },
       news: (reference, message) => leave({ git }, workspace.clones[0], reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
@@ -137,11 +137,9 @@ export async function runSession(context, request) {
     const messages = [];
     for (const message of await slack.recent(channel, 50)) {
       // Commands and answers only: chat, and people who may not command, are not for the agent.
-      // An agent that posts by itself does so in its person's name, with a line that says so.
-      const own = message.bot_id || /Sent using\W.*Claude/.test(message.text ?? '');
-      const text = own ? message.text : commandText(message, { prefix, bot });
+      const text = message.bot_id ? message.text : commandText(message, { prefix, bot });
       if (!text || (!message.bot_id && (await slack.refusal(message.user, { owner })))) continue;
-      messages.push({ from: own ? 'You or Ticket Relay' : (await slack.user(message.user)).real_name, text });
+      messages.push({ from: message.bot_id ? 'You or Ticket Relay' : (await slack.user(message.user)).real_name, text });
     }
     return brief.handoverPrompt(work, messages, config, skill) + '\n\n';
   }
@@ -190,14 +188,36 @@ export async function runSession(context, request) {
     if (result.status === 'failed') await post('⚠️ **The agent stopped with an error.** ' + (result.text || 'It gave no reason.') + '\n\nWrite `' + prefix + ' continue` to try again.');
     else if (result.status === 'completed') {
       if (result.text || !agent.url) await post(result.text);
-      if (work.feature.key !== key && work.feature.state.channel) {
-        for (const line of brief.milestones(result.text)) await post('**' + key + ' · ' + issue.summary + '**: ' + line, work.feature.state.channel);
-      }
+      await announce(result.text);
     } else if (!outcome) await post('Stopped. Write `' + prefix + ' <message>` to go on.');
     // An agent elsewhere has only just heard of it.
     if (!agent.url) for (const one of batch) await slack.react(channel, one, result.status === 'completed' ? 'white_check_mark' : 'warning');
     await publish();
     return result;
+  }
+
+  async function announce(text) {
+    if (work.feature.key === key || !work.feature.state.channel) return;
+    for (const line of brief.milestones(text)) await post('**' + key + ' · ' + issue.summary + '**: ' + line, work.feature.state.channel);
+  }
+
+  /** Repeat in the channel what an agent elsewhere wrote in its thread, one reader at a time. */
+  let heard = before?.heard ?? '0';
+  let goodbye = false;
+  let listening = Promise.resolve();
+  const listen = () => (listening = listening.catch(() => {}).then(hear));
+  async function hear() {
+    for (const message of agent?.thread ? await slack.replies(channel, agent.thread, heard) : []) {
+      const answer = message.user && brief.relayed(message.text);
+      if (answer && !(await slack.refusal(message.user, { owner: null }))) {
+        await slack.repeat(channel, answer.text);
+        await announce(answer.text);
+        goodbye ||= answer.last;
+        lastActive = Date.now();
+      }
+      heard = message.ts;
+      await save({ heard });
+    }
   }
 
   /** Push the branch. When others were faster, the agent sorts it out, once. */
@@ -226,6 +246,8 @@ export async function runSession(context, request) {
   const position = () => (inbox.some((item) => item.step === 'command') ? cursor : (cursor = seen));
 
   async function poll() {
+    if (outcome) return;
+    await listen();
     if (outcome) return;
     await readChannel();
     if (!ready) { ready = true; lastActive = Date.now(); }
@@ -353,6 +375,14 @@ export async function runSession(context, request) {
     // The disk goes away: what the agent knows is written down first.
     if (agent?.url) {
       if (outcome === 'parked' || (outcome === 'ended' && !doneAsked)) await agent.turn(brief.leavePrompt(outcome === 'parked'));
+      const until = Date.now() + timing.closing * 1000;
+      if (outcome === 'parked' || outcome === 'ended') {
+        while (true) {
+          await listen().catch((error) => log.warn(error.message));
+          if (goodbye || Date.now() > until) break;
+          await sleep(config.slack.pollSeconds * 1000);
+        }
+      }
     } else if (host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
       closing = true;
       const timer = setTimeout(() => agent.interrupt(), timing.closing * 1000);

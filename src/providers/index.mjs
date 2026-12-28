@@ -22,14 +22,15 @@
  * @property {(request: {tool: string, detail: string}) => Promise<{allow: boolean, reason: string}>} onApproval
  * @property {(text: string) => Promise<string>} onQuestion
  * @property {string} [task]                 what starts a session on the vendor's machines
- * @property {{key: string, channel: string, prefix: string, branch: string, base: string, silence: number}} place
+ * @property {{thread: () => Promise<string>, key: string, channel: string, prefix: string, branch: string, base: string, silence: number}} place
  * @property {(reference: string, message: string) => Promise<void>} news   leaves a message for an agent that runs elsewhere
  *
  * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult
  *
  * @typedef {Object} AgentSession
  * @property {string} id                                   known before the first turn
- * @property {string} [url]                                it runs elsewhere, and people can open it here; such an agent posts its answers itself
+ * @property {string} [url]                                it runs elsewhere, and people can open it here; it answers in the Slack thread `thread`, not in the turn's result
+ * @property {string} [thread]
  * @property {(text: string, messages?: string[]) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists; `messages` are the timestamps the text is made of
  * @property {() => void} interrupt
  * @property {() => Promise<void>} close

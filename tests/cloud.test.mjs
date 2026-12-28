@@ -26,6 +26,15 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.match(fire.text, /feature\/SHOP-1-checkout/);
     assert.match(fire.text, /Pay by card/);
     assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
+    const thread = org.services.answer('SHOP-2', org.ana.id, 'Relay: *Plan*: a form.\nMilestone: the plan is ready');
+    assert.ok(fire.text.includes('thread_ts ' + thread));
+    await org.said('*Plan*: a form.');
+    org.services.answer('SHOP-2', org.ana.id, 'I only chat here');
+    org.services.answer('SHOP-2', org.ana.id, 'Relay: second');
+    await org.said('second');
+    assert.ok(!org.services.texts('SHOP-2').some((text) => /only chat|Sent using|Relay:/.test(text)));
+    assert.equal(org.services.texts('SHOP-2').filter((text) => text.includes('a form')).length, 1);
+    await org.until('the milestone', () => org.services.texts('SHOP-1').some((text) => text.includes('the plan is ready')));
 
     const first = org.say('SHOP-2', org.ana.id, '@ai go on, but secretly');
     await org.until('the first command', () => news(org, fire).length === 1);
@@ -35,7 +44,10 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
 
     org.task.done = true;
     await org.plan('SHOP-2');
+    await org.until('the last signal', () => news(org, fire).length === 3);
+    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: all built');
     assert.equal((await bridge.done).code, 0);
+    assert.ok(org.services.texts('SHOP-2').findIndex((text) => text === 'all built') < org.services.texts('SHOP-2').findIndex((text) => text.includes('Session ended')));
     assert.match(news(org, fire).at(-1).text, /closing summary.*stop waiting/s);
     assert.equal(org.session().status, 'ended');
     assert.equal(org.fires.length, 1);
@@ -76,10 +88,12 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
   test('a pause tells the session, and a message starts a new one that knows the channel', async (t) => {
     const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { idleMinutes: 0.05 } } });
     const [bridge] = await org.workflow('SHOP-2');
+    await org.said('session_1');
+    await org.until('the pause', () => news(org, org.fires[0]).length === 1);
+    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: I built the form.');
     await org.said('**Paused.**');
     await bridge.done;
     assert.match(news(org, org.fires[0]).at(-1).text, /pauses.*stop waiting/s);
-    org.channelOf('SHOP-2').messages.push({ type: 'message', user: org.ana.id, text: 'I built the form.\n*Sent using* Claude', ts: Date.now() / 1000 + '.1' });
     org.say('SHOP-2', org.ana.id, '@ai go on');
     await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
     await org.said('session_2');
