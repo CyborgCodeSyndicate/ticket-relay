@@ -21,17 +21,22 @@
  * @property {string} privateDir            a folder for this session's own provider files
  * @property {(request: {tool: string, detail: string}) => Promise<{allow: boolean, reason: string}>} onApproval
  * @property {(text: string) => Promise<string>} onQuestion
+ * @property {string} [task]                 what starts a session on the vendor's machines
+ * @property {{key: string, channel: string, prefix: string, branch: string, base: string, silence: number}} place
+ * @property {(reference: string, message: string) => Promise<void>} news   leaves a message for an agent that runs elsewhere
  *
  * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult
  *
  * @typedef {Object} AgentSession
  * @property {string} id                                   known before the first turn
- * @property {(text: string) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists
+ * @property {string} [url]                                it runs elsewhere, and people can open it here; such an agent posts its answers itself
+ * @property {(text: string, messages?: string[]) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists; `messages` are the timestamps the text is made of
  * @property {() => void} interrupt
  * @property {() => Promise<void>} close
  *
  * @typedef {Object} Provider
  * @property {string} id
+ * @property {boolean} [elsewhere]          its sessions run on the vendor's machines, not beside the bridge
  * @property {string} skillPrefix           "/deploy" or "$deploy"
  * @property {(secret: string) => Credential} credential   throws with a message for people
  * @property {(env: NodeJS.ProcessEnv) => string} version  throws when the CLI is missing
@@ -39,10 +44,11 @@
  */
 
 import { claude } from './claude.mjs';
+import { claudeCloud } from './claude-cloud.mjs';
 import { codex } from './codex.mjs';
 
 /** @type {Record<string, Provider>} */
-export const providers = { claude, codex };
+export const providers = { claude, codex, 'claude-cloud': claudeCloud };
 
 const PASSED = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'TMPDIR', 'TEMP', 'TMP',

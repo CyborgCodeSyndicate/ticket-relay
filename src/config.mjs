@@ -24,6 +24,7 @@ export const DEFAULTS = {
   },
   agent: {
     provider: 'claude',
+    cloudTask: '',
     approvals: 'ask',
     taskCommand: 'Read the ticket below, look at the code, propose a short plan and wait for approval before you change anything.',
     featureCommand: 'Every ticket of the feature below is done. Check that the work fits together across its repositories, say what you found, then wait.',
@@ -39,9 +40,10 @@ export const DEFAULTS = {
 
 const FEATURE = ['feature.key', 'feature.title'];
 const TASK = [...FEATURE, 'task.key', 'task.title', 'repository'];
+export const PROVIDERS = ['claude', 'codex', 'claude-cloud'];
 const CHOICES = {
   'slack.commands': ['members', 'owner'],
-  'agent.provider': ['claude', 'codex'],
+  'agent.provider': PROVIDERS,
   'agent.approvals': ['ask', 'never'],
   'accounts.mode': ['personal', 'shared', 'machine'],
 };
@@ -125,9 +127,9 @@ function check(config, problems) {
   for (const [name, person] of Object.entries(config.people)) {
     if (!isMap(person)) problems.push('people."' + name + '" must be an object such as { "email": "…" }.');
     else {
-      const extra = Object.keys(person).find((key) => !['email', 'provider'].includes(key));
-      if (extra) problems.push('people."' + name + '" has an unknown key "' + extra + '". Known here: email, provider.');
-      if (person.provider && !CHOICES['agent.provider'].includes(person.provider)) problems.push('people."' + name + '".provider must be "claude" or "codex".');
+      const extra = Object.keys(person).find((key) => !['email', 'provider', 'cloudTask'].includes(key));
+      if (extra) problems.push('people."' + name + '" has an unknown key "' + extra + '". Known here: email, provider, cloudTask.');
+      if (person.provider && !CHOICES['agent.provider'].includes(person.provider)) problems.push('people."' + name + '".provider must be ' + PROVIDERS.map((x) => '"' + x + '"').join(' or ') + '.');
     }
   }
 }

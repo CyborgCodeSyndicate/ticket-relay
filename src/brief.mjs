@@ -44,9 +44,14 @@ export const closingPrompt = () =>
   'This session pauses now, and its memory will be lost. Commit all work, unfinished work too. Then write the handover for whoever continues: ' +
   'what is done, what is left, decisions people made, what you were about to do. Do not start anything new.';
 
-export const donePrompt = () =>
+export const donePrompt = (elsewhere = false) =>
   'The ticket is done in Jira. Write the closing summary for the people in the channel: what was built, decisions taken, anything left open. ' +
-  'Do not change anything. Add one "Milestone:" line that sums it up for the feature\'s channel.';
+  'Do not change anything. Add one "Milestone:" line that sums it up for the feature\'s channel.' + (elsewhere ? ' Post it, then stop waiting and end your turn.' : '');
+
+/** For an agent that runs elsewhere and waits: nobody will write to it any more. */
+export const leavePrompt = (paused) =>
+  (paused ? 'Nobody wrote for a while, so this session pauses.' : 'A person ended this session.') +
+  ' Commit and push all work, unfinished work too. Post what is done and what is left in the channel, in a few lines. Then stop waiting and end your turn.';
 
 export const behindPrompt = (branch, dirty) =>
   'Somebody else pushed to ' + branch + (dirty

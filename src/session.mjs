@@ -17,7 +17,7 @@ import { SessionLost } from './providers/process.mjs';
 import { commandText } from './slack.mjs';
 import { acquire, LeaseLost } from './state.mjs';
 import { chooseAccount, loadWork } from './work.mjs';
-import { gitRunner, prepare, remove, rescue, sync } from './workspace.mjs';
+import { gitRunner, leave, prepare, remove, rescue, sync } from './workspace.mjs';
 
 /**
  * @param {any} context  { jira, slack, config, host, log, env }
@@ -114,6 +114,9 @@ export async function runSession(context, request) {
       approvals: config.agent.approvals, args: config.agent.args[provider.id], credential, privateDir: dir,
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
+      task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
+      place: { key, channel, prefix, branch: work.branch, base: config.git.base, silence: (host.idleMinutes + 60) * 60 },
+      news: (reference, message) => leave({ git }, workspace.clones[0], reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
         lastActive = Date.now();
@@ -134,9 +137,11 @@ export async function runSession(context, request) {
     const messages = [];
     for (const message of await slack.recent(channel, 50)) {
       // Commands and answers only: chat, and people who may not command, are not for the agent.
-      const text = message.bot_id ? message.text : commandText(message, { prefix, bot });
+      // An agent that posts by itself does so in its person's name, with a line that says so.
+      const own = message.bot_id || /Sent using\W.*Claude/.test(message.text ?? '');
+      const text = own ? message.text : commandText(message, { prefix, bot });
       if (!text || (!message.bot_id && (await slack.refusal(message.user, { owner })))) continue;
-      messages.push({ from: message.bot_id ? 'You or Ticket Relay' : (await slack.user(message.user)).real_name, text });
+      messages.push({ from: own ? 'You or Ticket Relay' : (await slack.user(message.user)).real_name, text });
     }
     return brief.handoverPrompt(work, messages, config, skill) + '\n\n';
   }
@@ -163,7 +168,7 @@ export async function runSession(context, request) {
         preamble = '';
         // A skill runs only when nothing stands before it.
         if (first && brief.isSkill(what, skill)) await agent.turn(first + 'Read this now. The next message says what to do.');
-        return agent.turn(first && !brief.isSkill(what, skill) ? first + what : what);
+        return agent.turn(first && !brief.isSkill(what, skill) ? first + what : what, batch);
       };
       try {
         result = await say(text);
@@ -176,18 +181,21 @@ export async function runSession(context, request) {
       if (error instanceof LeaseLost) throw error;
       result = { status: 'failed', text: /** @type {Error} */ (error).message };
     }
+    // It never began elsewhere: the next try has to say everything again.
+    if (provider.elsewhere && !agent.id) preamble = text + '\n\n';
     turnStarted = 0;
     lastActive = Date.now();
     // A session's id can change; one that was cut short is told so when it goes on.
     await save({ agentSession: agent.id, busy: result.status === 'interrupted' && outcome !== null && !closing, cursor: position() });
     if (result.status === 'failed') await post('⚠️ **The agent stopped with an error.** ' + (result.text || 'It gave no reason.') + '\n\nWrite `' + prefix + ' continue` to try again.');
     else if (result.status === 'completed') {
-      await post(result.text);
+      if (result.text || !agent.url) await post(result.text);
       if (work.feature.key !== key && work.feature.state.channel) {
         for (const line of brief.milestones(result.text)) await post('**' + key + ' · ' + issue.summary + '**: ' + line, work.feature.state.channel);
       }
     } else if (!outcome) await post('Stopped. Write `' + prefix + ' <message>` to go on.');
-    for (const one of batch) await slack.react(channel, one, result.status === 'completed' ? 'white_check_mark' : 'warning');
+    // An agent elsewhere has only just heard of it.
+    if (!agent.url) for (const one of batch) await slack.react(channel, one, result.status === 'completed' ? 'white_check_mark' : 'warning');
     await publish();
     return result;
   }
@@ -241,7 +249,8 @@ export async function runSession(context, request) {
       if (word === '' || word === 'help') await post(help(prefix, skill));
       else if (word === 'status') await post(status());
       else if (word === 'stop') {
-        if (!turnStarted) await post('Nothing is running.');
+        if (agent?.url) await post('Stop it in [the Claude app](' + agent.url + ').');
+        else if (!turnStarted) await post('Nothing is running.');
         else { approvals.refuse(from + ' stopped the work.'); question?.('Stop.'); agent.interrupt(); }
       } else if (word === 'end') finish('ended', from + ' ended the session.');
       else {
@@ -254,7 +263,7 @@ export async function runSession(context, request) {
   }
 
   const status = () => [
-    turnStarted ? 'Working for ' + minutes(Date.now() - turnStarted) + (waitingForPeople() ? ', waiting for an answer in this channel.' : '.') : 'Waiting for a command.',
+    agent?.url ? '[Open the session](' + agent.url + ') to see what it does.' : turnStarted ? 'Working for ' + minutes(Date.now() - turnStarted) + (waitingForPeople() ? ', waiting for an answer in this channel.' : '.') : 'Waiting for a command.',
     '- Agent: ' + agentVersion + (person.name ? ', account of ' + person.name : ''),
     '- Branch: `' + work.branch + '` in ' + work.repositories.join(', '),
     '- Commands in the queue: ' + inbox.length,
@@ -269,7 +278,7 @@ export async function runSession(context, request) {
       last = Date.now();
       await save({ cursor: position() });
       if (outcome) return;
-      if (!doneAsked && (await jira.read(key, TICKET))?.done) { doneAsked = true; push({ step: 'done', text: brief.donePrompt() }); }
+      if (!doneAsked && (await jira.read(key, TICKET))?.done) { doneAsked = true; push({ step: 'done', text: brief.donePrompt(provider.elsewhere) }); }
     }
     if (outcome) return;
     const age = Date.now() - startedAt - host.maxHours * 3_600_000;
@@ -303,7 +312,9 @@ export async function runSession(context, request) {
       // Commits in a public repository carry no email of a person.
       person: host.isPublic() ? { ...person, email: null } : person });
 
-    const known = before?.agentSession && before.machine === host.machine() ? before.agentSession : null;
+    let known = before?.agentSession && before.machine === host.machine() ? before.agentSession : null;
+    // An agent elsewhere goes on without the bridge, until it is told to pause.
+    if (provider.elsewhere) known = before?.status === 'parked' ? null : before?.agentSession || null;
     if (before?.agentSession && !known) preamble = await takeOver();
     else {
       try { await open(known); } catch (error) {
@@ -322,7 +333,7 @@ export async function runSession(context, request) {
       if (before.status !== 'relaunching') await post('Back again' + (before.status === 'parked' ? '.' : ' after an interruption.'));
       if (before.busy) push({ step: 'resume', text: brief.resumePrompt() });
     }
-    if (issue.state.done) push({ step: 'done', text: brief.donePrompt() });
+    if (issue.state.done) push({ step: 'done', text: brief.donePrompt(provider.elsewhere) });
 
     every(config.slack.pollSeconds * 1000, poll);
     while (!outcome) {
@@ -340,7 +351,9 @@ export async function runSession(context, request) {
       if (next.step === 'done' && how !== 'interrupted') finish('ended', '');
     }
     // The disk goes away: what the agent knows is written down first.
-    if (host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
+    if (agent?.url) {
+      if (outcome === 'parked' || (outcome === 'ended' && !doneAsked)) await agent.turn(brief.leavePrompt(outcome === 'parked'));
+    } else if (host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
       closing = true;
       const timer = setTimeout(() => agent.interrupt(), timing.closing * 1000);
       const { busy } = lease.state;

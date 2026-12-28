@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { describe, test } from 'node:test';
+import { organization } from './helpers.mjs';
+
+const TASK = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
+const cloud = (t, more = {}) => organization(t, { provider: 'claude-cloud', hosted: true, ...more, config: { agent: { cloudTask: TASK }, ...more.config } });
+
+/** What the bridge left for the session, oldest first, read the way the session does it. */
+function news(org, fire) {
+  const reference = /^ref=(\S+)$/m.exec(fire.text)[1];
+  const url = pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href;
+  const [commit] = org.git(org.folder, 'ls-remote', url, reference).split('\t');
+  return commit ? org.git(path.join(org.folder, 'git', 'acme', 'shop.git'), 'log', '--reverse', '--format=%B', commit).split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+}
+
+describe('sessions in the Claude app', { concurrency: 4 }, () => {
+  test('from a label to a summary: the link is posted, commands reach the session as timestamps', async (t) => {
+    const org = await cloud(t);
+    const [bridge] = await org.workflow('SHOP-2');
+    await org.said('https://claude.ai/code/session_1');
+    const [fire] = org.fires;
+    assert.equal(fire.task, 'trig_1');
+    assert.match(fire.text, /feature\/SHOP-1-checkout/);
+    assert.match(fire.text, /Pay by card/);
+    assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
+
+    const first = org.say('SHOP-2', org.ana.id, '@ai go on, but secretly');
+    await org.until('the first command', () => news(org, fire).length === 1);
+    const second = org.say('SHOP-2', org.ana.id, '@ai and tests');
+    await org.until('the second command', () => news(org, fire).length === 2);
+    assert.deepEqual(news(org, fire), [{ messages: [first.ts] }, { messages: [second.ts] }], 'no text of a person is written to the repository');
+
+    org.task.done = true;
+    await org.plan('SHOP-2');
+    assert.equal((await bridge.done).code, 0);
+    assert.match(news(org, fire).at(-1).text, /closing summary.*stop waiting/s);
+    assert.equal(org.session().status, 'ended');
+    assert.equal(org.fires.length, 1);
+    assert.ok(!/secretly/.test(bridge.log()), bridge.log());
+  });
+
+  test('the script a session waits with prints each piece of news once', { skip: process.platform === 'win32' }, async (t) => {
+    const org = await cloud(t);
+    await org.workflow('SHOP-2');
+    await org.said('session_1');
+    const script = /```sh\n([\s\S]+?)\n```/.exec(org.fires[0].text)[1]
+      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 270/, '+ 2').replace('sleep 10', 'sleep 1');
+    const clone = path.join(org.folder, 'elsewhere');
+    org.git(org.folder, 'clone', '--quiet', '--depth=1', pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href, clone);
+    const wait = () => execFileSync('sh', ['-c', script], { cwd: clone, encoding: 'utf8' }).trim();
+    assert.equal(wait(), 'Nothing yet. Run it again.');
+    const one = org.say('SHOP-2', org.ana.id, '@ai one');
+    await org.until('one', () => news(org, org.fires[0]).length === 1);
+    assert.deepEqual(JSON.parse(wait()), { messages: [one.ts] });
+    const two = org.say('SHOP-2', org.ana.id, '@ai two');
+    await org.until('two', () => news(org, org.fires[0]).length === 2);
+    assert.deepEqual(JSON.parse(wait()), { messages: [two.ts] });
+    assert.equal(wait(), 'Nothing yet. Run it again.');
+  });
+
+  test('a new run keeps the session; after a pause a new one takes over', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { maxHours: 0.002 } } });
+    const [bridge] = await org.workflow('SHOP-2');
+    await org.said('session_1');
+    await bridge.done;
+    assert.equal(org.session().status, 'relaunching');
+    await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
+    org.say('SHOP-2', org.ana.id, '@ai still there?');
+    await org.until('the command', () => news(org, org.fires[0]).length === 1);
+    assert.equal(org.fires.length, 1);
+  });
+
+  test('a pause tells the session, and a message starts a new one that knows the channel', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { idleMinutes: 0.05 } } });
+    const [bridge] = await org.workflow('SHOP-2');
+    await org.said('**Paused.**');
+    await bridge.done;
+    assert.match(news(org, org.fires[0]).at(-1).text, /pauses.*stop waiting/s);
+    org.channelOf('SHOP-2').messages.push({ type: 'message', user: org.ana.id, text: 'I built the form.\n*Sent using* Claude', ts: Date.now() / 1000 + '.1' });
+    org.say('SHOP-2', org.ana.id, '@ai go on');
+    await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
+    await org.said('session_2');
+    assert.match(org.fires[1].text, /You or Ticket Relay: I built the form/);
+    assert.match(org.fires[1].text, /go on/);
+  });
+
+  test('a start that fails is said in the channel, and the next try says everything again', async (t) => {
+    const org = await cloud(t);
+    org.services.fail.push({ match: '/fire', status: 500, times: 1 });
+    await org.workflow('SHOP-2');
+    await org.said('Claude did not start the session (HTTP 500)');
+    org.say('SHOP-2', org.ana.id, '@ai continue');
+    await org.said('session_1');
+    assert.match(org.fires[0].text, /Pay by card/);
+    assert.match(org.fires[0].text, /continue/);
+  });
+
+  test('a wrong token, or no task, is said in the channel', async (t) => {
+    const org = await cloud(t);
+    await org.workflow('SHOP-2', { CLAUDE_CLOUD_ANA_PETROVA: 'sk-ant-oat01-other' });
+    await org.said('The token does not belong to this task');
+    const none = await organization(t, { provider: 'claude-cloud' });
+    await none.workflow('SHOP-2');
+    await none.said('No scheduled task is known');
+  });
+});

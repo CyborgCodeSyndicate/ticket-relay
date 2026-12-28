@@ -1,7 +1,7 @@
 // @ts-check
 /** What a ticket means here: its feature, repositories, branch, channel and account. */
 
-import { fill, slug } from './config.mjs';
+import { fill, PROVIDERS, slug } from './config.mjs';
 import { fieldText, toPerson } from './jira.mjs';
 
 /** Something a person must fix first. It is told in the ticket's channel. */
@@ -54,18 +54,18 @@ export async function chooseAccount({ config, issue }) {
     throw new Refusal('Nobody is set as ' + config.jira.accountField + ' in Jira, so there is no account to run this ticket.');
   }
   const person = user ? toPerson(user, config.people) : { name: '', email: null, provider: null, id: '' };
-  const label = issue.labels.map((name) => /^ai:(\w+)$/.exec(name)?.[1]).find(Boolean);
-  if (label && !['claude', 'codex'].includes(label)) throw new Refusal('The label `ai:' + label + '` names no agent. Use `ai:claude` or `ai:codex`.');
+  const label = issue.labels.map((name) => /^ai:([\w-]+)$/.exec(name)?.[1]).find(Boolean);
+  if (label && !PROVIDERS.includes(label)) throw new Refusal('The label `ai:' + label + '` names no agent. Use ' + PROVIDERS.map((name) => '`ai:' + name + '`').join(' or ') + '.');
   const provider = label ?? person.provider ?? config.agent.provider;
   return { provider, person: { name: person.name, email: person.email, id: person.id }, secret: secretName(mode, provider, person) };
 }
 
 /** Always worked out, never read from Jira: whoever can edit a ticket must not be able to name just any secret. */
 export function secretName(mode, provider, person) {
-  if (!['claude', 'codex'].includes(provider) || (mode === 'personal' && !/^[A-Z0-9_]+$/.test(person?.id ?? ''))) {
+  if (!PROVIDERS.includes(provider) || (mode === 'personal' && !/^[A-Z0-9_]+$/.test(person?.id ?? ''))) {
     throw new Refusal('The account of this session is not known any more. Run the workflow with "restart".');
   }
-  return mode === 'machine' ? '' : provider.toUpperCase() + '_' + (mode === 'shared' ? 'SHARED' : person.id);
+  return mode === 'machine' ? '' : provider.toUpperCase().replace('-', '_') + '_' + (mode === 'shared' ? 'SHARED' : person.id);
 }
 
 /** Create the ticket's channel once, and invite whoever joined the ticket since. Returns its id. */

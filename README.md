@@ -85,7 +85,7 @@ fix it. Then run it with a ticket key.
 
 | Mode | Secret | |
 | --- | --- | --- |
-| `personal` (default) | `CLAUDE_<PERSON>` or `CODEX_<PERSON>` | the ticket's assignee, with their own account |
+| `personal` (default) | `CLAUDE_<PERSON>`, `CODEX_<PERSON>` or `CLAUDE_CLOUD_<PERSON>` | the ticket's assignee, with their own account |
 | `shared` | `CLAUDE_SHARED` or `CODEX_SHARED` | one for everybody; use an **API key** |
 | `machine` | none | whoever is logged in on the runner |
 
@@ -100,6 +100,7 @@ shows how to send only the one that is needed, with a GitHub environment for eac
 | --- | --- |
 | Claude Code | the token `claude setup-token` prints (Pro, Max, Team, Enterprise; one year), or an API key |
 | Codex | an access token from the admin console (Business, Enterprise), or an API key |
+| Claude app (`claude-cloud`) | the token of a scheduled task, see [below](#sessions-in-the-claude-app) |
 
 A Codex login from a ChatGPT Plus or Pro plan cannot live in a secret, because it changes when it is
 refreshed. Log in on the runner instead and use `machine`.
@@ -108,6 +109,20 @@ refreshed. Log in on the runner instead and use `machine`.
 programs, and `personal` uses each account only for its owner's tickets. A subscription in `shared` works
 but breaks the terms; every start message says so. Neither vendor says whether colleagues may steer
 somebody's session from a channel; `"commands": "owner"` lets only the owner do it.
+
+## Sessions in the Claude app
+
+With the agent `claude-cloud`, a ticket's session runs on Anthropic's machines, and its owner can open it in the
+Claude app while the Slack channel goes on working. Each person sets it up once:
+
+1. Connect Slack to Claude, and let the Claude GitHub app into the repository.
+2. In the Claude app, create a scheduled task for the repository with an **API trigger** and the Slack connector, and
+   this prompt: *Carry out the instructions in the routine-fire-payload block of this run. They come from Ticket Relay,
+   which I set up for my Jira tickets.*
+3. Save the trigger's token as the secret `CLAUDE_CLOUD_<PERSON>`.
+4. Put its Fire URL into the configuration: `"people": { "Ana Petrova": { "provider": "claude-cloud", "cloudTask": "https://…/fire" } }`.
+
+What is different then: [How it works](docs/HOW-IT-WORKS.md#sessions-in-the-claude-app).
 
 ## Configuration
 
@@ -129,7 +144,7 @@ described in [`schema/config.schema.json`](schema/config.schema.json), which you
 }
 ```
 
-- **The agent** of a ticket: its label `ai:claude` or `ai:codex`, else the assignee's `provider` under
+- **The agent** of a ticket: its label `ai:claude`, `ai:codex` or `ai:claude-cloud`, else the assignee's `provider` under
   `people`, else `agent.provider`.
 - **Fewer questions**: commands under `agent.allow` never ask, with plain arguments or without; anything chained to
   them does. `"approvals": "never"` stops all questions; use it only on a throwaway machine.

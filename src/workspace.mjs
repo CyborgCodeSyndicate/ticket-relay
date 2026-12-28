@@ -97,6 +97,14 @@ async function push(git, { dir, mirror, url }, target) {
   await git(['push', '--quiet', url, 'refs/relay/out:refs/heads/' + target], mirror, { online: true });
 }
 
+/** Leave a message on a reference that is no branch, after the ones that are there. An agent on another machine reads it. */
+export async function leave({ git }, /** @type {Clone} */ { mirror, url }, reference, message) {
+  const [before] = (await git(['ls-remote', url, reference], mirror, { online: true })).split('\t');
+  if (before) await git(['fetch', '--quiet', '--no-tags', url, reference], mirror, { online: true });
+  const commit = await git(['-c', 'user.name=Ticket Relay', '-c', 'user.email=ticket-relay@localhost', 'commit-tree', 'HEAD^{tree}', ...(before ? ['-p', before] : []), '-m', message], mirror);
+  await git(['push', '--quiet', url, commit + ':' + reference], mirror, { online: true });
+}
+
 const unpushed = async (git, dir) => (await git(['rev-list', '--count', 'HEAD', '--not', '--remotes=origin'], dir)) !== '0';
 
 /**

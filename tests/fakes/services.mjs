@@ -8,7 +8,7 @@ export async function startServices() {
   const issues = new Map();
   const channels = new Map(); // id → { name, members, messages, reactions }
   const users = new Map();
-  const world = { issues, channels, users, dispatches: [], runs: [], calls: [], fail: [], isPrivate: true };
+  const world = { issues, channels, users, dispatches: [], fires: [], runs: [], calls: [], fail: [], isPrivate: true };
   let clock = Math.floor(Date.now() / 1000);
   let count = 0;
   const stamp = () => {
@@ -127,6 +127,12 @@ export async function startServices() {
       const answer = slack(url.pathname.slice('/slack/'.length), Object.fromEntries(new URLSearchParams(text)));
       return send(200, typeof answer === 'string' ? { ok: false, error: answer } : { ok: true, ...answer },
         { 'x-oauth-scopes': 'chat:write,reactions:write,users:read,users:read.email,groups:write,groups:read,groups:history' });
+    }
+    const task = /^\/v1\/claude_code\/routines\/(\w+)\/fire$/.exec(url.pathname)?.[1];
+    if (task) {
+      if (request.headers.authorization !== 'Bearer sk-ant-oat01-task' || !request.headers['anthropic-version']) return send(401, { error: { message: 'wrong token' } });
+      world.fires.push({ task, text: JSON.parse(text).text });
+      return send(200, { type: 'routine_fire', claude_code_session_id: 'session_' + world.fires.length, claude_code_session_url: 'https://claude.ai/code/session_' + world.fires.length });
     }
     if (url.pathname.endsWith('/dispatches')) { world.dispatches.push(JSON.parse(text)); return send(204); }
     if (url.pathname.endsWith('/runs')) return send(200, { workflow_runs: url.searchParams.get('status') === 'queued' ? world.runs.map((display_title) => ({ display_title })) : [] });

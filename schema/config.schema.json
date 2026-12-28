@@ -111,12 +111,18 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "description": "The agent when neither a label (ai:claude, ai:codex) nor \"people\" says otherwise.",
+          "description": "The agent when neither a label (ai:claude, ai:codex, ai:claude-cloud) nor \"people\" says otherwise. \"claude-cloud\" runs in the Claude app, on Anthropic's machines.",
           "enum": [
             "claude",
-            "codex"
+            "codex",
+            "claude-cloud"
           ],
           "default": "claude"
+        },
+        "cloudTask": {
+          "description": "For claude-cloud: the Fire URL of the scheduled task that starts the sessions. \"people\" can name one for each person.",
+          "type": "string",
+          "default": ""
         },
         "approvals": {
           "description": "\"ask\": risky commands ask in Slack. \"never\": everything is allowed; only for a throwaway machine.",
@@ -229,8 +235,12 @@
           "provider": {
             "enum": [
               "claude",
-              "codex"
+              "codex",
+              "claude-cloud"
             ]
+          },
+          "cloudTask": {
+            "type": "string"
           }
         }
       }

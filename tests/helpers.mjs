@@ -53,6 +53,7 @@ export async function organization(t, { provider = 'claude', config = {}, reposi
     GITHUB_WORKFLOW_REF: 'acme/shop/.github/workflows/ticket-relay.yml@refs/heads/main',
     TICKET_RELAY_CONFIG: configFile, TICKET_RELAY_HOME: path.join(folder, 'relay'),
     TICKET_RELAY_TIMING: JSON.stringify({ beat: 1, dead: 4, settle: 0.4, grace: 3, closing: 20 }),
+    TICKET_RELAY_CLAUDE_API: services.url, CLAUDE_CLOUD_ANA_PETROVA: 'sk-ant-oat01-task',
     TICKET_RELAY_CLAUDE_BIN: fake('claude'), TICKET_RELAY_CODEX_BIN: fake('codex'),
     CLAUDE_ANA_PETROVA: SECRETS.claude, CODEX_ANA_PETROVA: SECRETS.codex,
     GIT_CONFIG_GLOBAL: path.join(folder, 'none'),

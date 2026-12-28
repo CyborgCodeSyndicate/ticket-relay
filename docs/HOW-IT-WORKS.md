@@ -32,15 +32,25 @@ installed in your repository.
 "The same conversation" needs the same disk. With several machines a session may land on another one; then
 it takes over as on a GitHub-hosted runner. Both limits are `session` settings.
 
-**The vendors' own cloud machines** (Claude Code on the web, Codex cloud) are not supported. They are built
-to be steered from the vendor's app, and what this project needs is missing there today:
+## Sessions in the Claude app
 
-- Claude's cloud sessions can be started from outside, but reading their answers and sending messages needs
-  a full login on some other machine, and the session's machine sleeps when it is idle.
+With the agent `claude-cloud` the session runs on Anthropic's machines, and people can open it in the Claude app
+and write to it there. The bridge still runs as a job, but only between Slack and the session:
+
+- It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
+- The session posts its answers itself, through its Slack connector, so they appear in its person's name.
+- Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
+  holds only the timestamps of the messages, never their text, because a repository can be public.
+- Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
+- `@ai stop` cannot reach it; stop it in the app. After a pause, a message starts a new session that reads the channel.
+- One task has one repository, so a feature whose tickets are in several repositories needs another agent.
+
+**Codex cloud** is not supported, and neither is the usual way of asking for permissions on Anthropic's machines.
+
 - Codex cloud tasks can be continued from the command line only through an undocumented preview, which stops
   with an error whenever a permission or an answer is needed.
 
-A session on your own machine does not appear in the vendor's app. Slack is where you see it.
+With the other agents a session does not appear in the vendor's app. Slack is where you see it.
 
 ## State
 
@@ -83,7 +93,8 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 2. A permission request that is answered after ten minutes.
 3. `tend` on its schedule; the move to a new run after `session.maxHours` (set it to 0.1).
 4. A Codex access token, and API keys.
-5. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
+5. `claude-cloud`: tested only against an imitation of Anthropic's API so far.
+6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
 eight busy sessions at once, or some twenty-five quiet ones; more need a higher `slack.pollSeconds`. An app

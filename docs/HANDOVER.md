@@ -48,7 +48,7 @@ branch. All memory is on the Jira ticket. `tend` wakes what was paused and resta
 | State in Jira properties, with a lease | no database | a database; GitHub `concurrency`, which would block a restart and wake paused sessions |
 | The bridge pushes, through a mirror | the agent needs no GitHub login, and cannot redirect ours | handing the agent a token |
 | JSON for the configuration | the parser is built in, and editors check it with the schema | YAML: a dependency |
-| Vendors' cloud machines left out | permissions and messages do not work there from outside yet | half a bridge |
+| `claude-cloud` answers in Slack itself and reads commands from a git reference | Anthropic's API starts a session, but cannot read it or write to it | a full Claude login in a GitHub secret; a Slack token for the agent |
 
 ## Known limits, accepted for now
 
