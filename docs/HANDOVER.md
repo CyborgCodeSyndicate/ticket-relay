@@ -4,23 +4,28 @@ For whoever continues, a person or a coding agent. State of 28 December 2026, ve
 
 ## Where things stand
 
-The product is complete for a first release and has **never run against a real Jira, Slack or GitHub**.
-No release is published yet.
+The product is complete for a first release. On 28 December 2026 it ran for the first time against a real
+Jira, Slack and GitHub, on GitHub-hosted runners, with Claude Code. No release is published yet.
 
 | Proven | How |
 | --- | --- |
-| The whole flow, both agents, failures and races | 54 tests with imitated services; Windows and Linux (in the image of the `Dockerfile`) |
+| The whole flow, both agents, failures and races | 54 tests with imitated services, on Windows, Linux and macOS |
 | Real Claude Code 2.1.355 and Codex 0.163.0: turns, permission requests, commits, crash, resume | `npm run try`, with personal logins |
+| Claude Code with a real Jira, Slack and GitHub Actions: a change in Jira starts the session, channel, plan, a command, a permission request, commit and push, a pause with a handover, waking up | one test ticket; the token came from `claude setup-token` |
 | The workflow files are valid | `actionlint` 1.7.12 |
 
 | Not proven | Why it matters |
 | --- | --- |
-| Real Jira, Slack and GitHub Actions | the imitations follow the documentation, not experience |
-| `claude setup-token` tokens, Codex access tokens, API keys | only logins on a machine were tried |
-| A permission request that waits for hours | eight seconds were tried; the limit is set to a week |
+| A permission answered with yes in a real Slack | the request was only left open there, until the session paused |
+| `tend` on its schedule | GitHub had not run it by itself in the first 90 minutes; started by hand it works |
+| The real services with Codex, or on a runner of your own | only imitations so far |
+| Codex access tokens, API keys | only a login on a machine was tried |
+| A permission request that waits for hours | thirty minutes were tried; the limit is set to a week |
 | Codex newer than 0.163.0 | newer versions handle a project's trust differently |
 | Codex's own sandbox inside a container | it may need privileges containers do not have |
-| macOS | the test workflow covers it, but has not run yet |
+
+Seen in the first real run: a session that paused with a request open and is woken by a message answers
+twice, once for "continue" and once for the message.
 
 ## The idea in five sentences
 

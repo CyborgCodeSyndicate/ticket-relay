@@ -75,12 +75,14 @@ another title. To end a session, write `@ai end`.
 ## Not proven yet
 
 Tested with the real Claude Code 2.1.355 and Codex 0.163.0 on personal logins: turns, permission requests,
-commits, a crash, resuming. Tested only against imitations: Jira, Slack, GitHub Actions. So check these first:
+commits, a crash, resuming. Tested with a real Jira, Slack and GitHub-hosted runner, with Claude Code and a
+token from `claude setup-token`: from a change in Jira to the pushed branch, a pause, and a wake-up through
+`tend` started by hand. Everything else was tested only against imitations. So check these first:
 
 1. `doctor` on your setup, on the session's machine too.
-2. A ticket from label to summary, with one permission request that waits for ten minutes.
-3. A pause and a wake-up through `tend`; the move to a new run after `session.maxHours` (set it to 0.1).
-4. A Claude token from `claude setup-token`, a Codex access token, and API keys.
+2. A permission request that is answered after ten minutes.
+3. `tend` on its schedule; the move to a new run after `session.maxHours` (set it to 0.1).
+4. A Codex access token, and API keys.
 5. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
