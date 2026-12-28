@@ -1,0 +1,52 @@
+name: Ticket Relay
+description: Jira ticket in, Claude Code or Codex session out, controlled from Slack.
+author: Ticket Relay contributors
+branding: { icon: message-square, color: blue }
+
+inputs:
+  run: { description: "plan, session, tend or doctor", required: true }
+  ticket: { description: "plan and doctor: the Jira key", default: "" }
+  restart: { description: "plan: replace the session by a new one", default: "false" }
+  session: { description: "session: one entry of the output sessions", default: "" }
+  workflow: { description: "tend: file name of the workflow to start", default: "" }
+  config: { description: "Path of the configuration file", default: .github/ticket-relay.json }
+  jira-url: { description: "https://your-company.atlassian.net", required: true }
+  jira-email: { description: "Email of the Jira service account", required: true }
+  jira-api-token: { description: "API token of the Jira service account", required: true }
+  slack-bot-token: { description: "Bot token of the Slack app (xoxb-...)", required: true }
+  agent-credential: { description: "session: the account's token or API key", default: "" }
+  github-token: { description: "Starts the next run", default: "${{ github.token }}" }
+  git-token: { description: "Clones and pushes; needed when tickets name other repositories", default: "" }
+
+outputs:
+  sessions: { description: "plan: the sessions to start, a JSON list", value: "${{ steps.run.outputs.sessions }}" }
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      # Every value travels as a variable: nothing from outside is ever part of the script.
+      run: |
+        command -v node >/dev/null || { echo "::error::Ticket Relay needs Node 22 or newer on this runner."; exit 1; }
+        case "$RUN" in
+          plan) set -- plan "$TICKET" ;;
+          doctor) set -- doctor "$TICKET" ;;
+          *) set -- "$RUN" ;;
+        esac
+        exec node "$ACTION/bin/ticket-relay.mjs" "$@"
+      env:
+        ACTION: ${{ github.action_path }}
+        RUN: ${{ inputs.run }}
+        TICKET: ${{ inputs.ticket }}
+        RESTART: ${{ inputs.restart }}
+        SESSION: ${{ inputs.session }}
+        TICKET_RELAY_WORKFLOW: ${{ inputs.workflow }}
+        TICKET_RELAY_CONFIG: ${{ inputs.config }}
+        JIRA_URL: ${{ inputs.jira-url }}
+        JIRA_EMAIL: ${{ inputs.jira-email }}
+        JIRA_API_TOKEN: ${{ inputs.jira-api-token }}
+        SLACK_BOT_TOKEN: ${{ inputs.slack-bot-token }}
+        AGENT_CREDENTIAL: ${{ inputs.agent-credential }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GIT_TOKEN: ${{ inputs.git-token }}

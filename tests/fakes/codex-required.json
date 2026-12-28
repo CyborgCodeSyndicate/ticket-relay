@@ -1,0 +1,26 @@
+{
+  "initialize": [
+    "clientInfo"
+  ],
+  "thread/start": [],
+  "thread/resume": [
+    "threadId"
+  ],
+  "turn/start": [
+    "input",
+    "threadId"
+  ],
+  "turn/steer": [
+    "expectedTurnId",
+    "input",
+    "threadId"
+  ],
+  "turn/interrupt": [
+    "threadId",
+    "turnId"
+  ],
+  "account/login/start": [
+    "type",
+    "apiKey"
+  ]
+}

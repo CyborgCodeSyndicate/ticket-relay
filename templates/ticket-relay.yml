@@ -1,0 +1,71 @@
+# Copy to .github/workflows/ticket-relay.yml. Replace RELAY_COMMIT_SHA (a full commit SHA).
+# `ticket: doctor` checks the setup, first the services and then the session's machine.
+name: ticket-relay
+run-name: ticket-relay ${{ inputs.ticket }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: { description: "Jira key such as ABC-123, or doctor", required: true, type: string }
+      restart: { description: "Replace the session by a new one", type: boolean, default: false }
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: ticket-relay-plan-${{ inputs.ticket }}
+    permissions: { contents: read }
+    outputs:
+      sessions: ${{ steps.plan.outputs.sessions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: .github, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - id: plan
+        uses: CyborgCodeSyndicate/ticket-relay@RELAY_COMMIT_SHA
+        with:
+          run: plan
+          ticket: ${{ inputs.ticket }}
+          restart: ${{ inputs.restart }}
+          jira-url: ${{ vars.JIRA_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  session:
+    needs: plan
+    if: needs.plan.outputs.sessions != '[]' && needs.plan.outputs.sessions != ''
+    strategy:
+      fail-fast: false
+      matrix: { session: "${{ fromJSON(needs.plan.outputs.sessions) }}" }
+    name: session ${{ matrix.session.key }}
+    # Your own machine. To try it without one: runs-on: ubuntu-latest, timeout-minutes: 355
+    runs-on: [self-hosted, ticket-relay]
+    timeout-minutes: 1410
+    permissions: { contents: write, actions: write }
+    # A computed secret name makes GitHub send every secret of this repository to the machine. To send only
+    # the one account: give each person a GitHub environment named like their secret (CLAUDE_ANA_PETROVA) with
+    # one secret, AGENT_CREDENTIAL; remove the # below, and use secrets.AGENT_CREDENTIAL further down.
+    # environment: ${{ matrix.session.secret }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: .github, persist-credentials: false }
+      # On a machine that already has Node 22, git and the agent, delete the next two steps.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: npm install --global @anthropic-ai/claude-code@2.1.355   # or @openai/codex@0.163.0
+      # Set up what your project needs to build and test here (languages, package managers, ...).
+      - uses: CyborgCodeSyndicate/ticket-relay@RELAY_COMMIT_SHA
+        with:
+          run: session
+          session: ${{ toJSON(matrix.session) }}
+          agent-credential: ${{ secrets[matrix.session.secret || 'NONE'] }}
+          # Only when tickets name other repositories, or when a push must start your CI:
+          git-token: ${{ secrets.TICKET_RELAY_GIT_TOKEN }}
+          jira-url: ${{ vars.JIRA_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}

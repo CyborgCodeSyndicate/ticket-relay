@@ -1,0 +1,6 @@
+{
+  "$schema": "https://raw.githubusercontent.com/CyborgCodeSyndicate/ticket-relay/main/schema/config.schema.json",
+  "jira": { "readyLabel": "ai-ready" },
+  "agent": { "provider": "claude" },
+  "accounts": { "mode": "personal" }
+}

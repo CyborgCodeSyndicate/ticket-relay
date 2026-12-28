@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": ["Bash(npm run check)", "Bash(npm test)", "Bash(node --test:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"],
+    "ask": ["Bash(git push:*)", "Bash(npm publish:*)", "Bash(gh:*)", "Bash(npm run try:*)"],
+    "deny": ["Read(./**/.env)", "Read(./**/.env.*)"]
+  }
+}

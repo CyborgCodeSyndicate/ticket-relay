@@ -1,0 +1,82 @@
+// @ts-check
+/**
+ * What an agent must offer. To add one: a file like claude.mjs, a line in
+ * `providers`, and its name in the configuration's choices (config.mjs).
+ *
+ * @typedef {Object} Credential
+ * @property {'subscription'|'apiKey'|'accessToken'|'machine'} kind
+ * @property {Record<string, string>} env   variables for the agent's process
+ * @property {string} [apiKey]              a key the provider hands over in its own way
+ *
+ * @typedef {Object} OpenOptions
+ * @property {string} cwd
+ * @property {string[]} dirs                 the repositories below cwd, when there are several
+ * @property {string|null} sessionId        null starts a new session
+ * @property {string} title
+ * @property {string} rules                 added to the agent's own instructions
+ * @property {'ask'|'never'} approvals
+ * @property {string[]} args                extra arguments from the configuration
+ * @property {NodeJS.ProcessEnv} env        the agent's whole environment
+ * @property {Credential} credential
+ * @property {string} privateDir            a folder for this session's own provider files
+ * @property {(request: {tool: string, detail: string}) => Promise<{allow: boolean, reason: string}>} onApproval
+ * @property {(text: string) => Promise<string>} onQuestion
+ *
+ * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult
+ *
+ * @typedef {Object} AgentSession
+ * @property {string} id                                   known before the first turn
+ * @property {(text: string) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists
+ * @property {() => void} interrupt
+ * @property {() => Promise<void>} close
+ *
+ * @typedef {Object} Provider
+ * @property {string} id
+ * @property {string} skillPrefix           "/deploy" or "$deploy"
+ * @property {(secret: string) => Credential} credential   throws with a message for people
+ * @property {(env: NodeJS.ProcessEnv) => string} version  throws when the CLI is missing
+ * @property {(options: OpenOptions) => Promise<AgentSession>} open
+ */
+
+import { claude } from './claude.mjs';
+import { codex } from './codex.mjs';
+
+/** @type {Record<string, Provider>} */
+export const providers = { claude, codex };
+
+const PASSED = new Set([
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'TMPDIR', 'TEMP', 'TMP',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'USERNAME', 'APPDATA', 'LOCALAPPDATA',
+  'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMDATA', 'JAVA_HOME', 'DOTNET_ROOT', 'GOPATH', 'DOCKER_HOST',
+  'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+  // Lets the runner clean up an agent whose bridge was killed.
+  'RUNNER_TRACKING_ID',
+]);
+
+/** The agent's environment: known harmless names, the configured ones, its credential. Never Slack, Jira or GitHub tokens. */
+export function agentEnv(base, credential, allowed = []) {
+  const env = {};
+  for (const [name, value] of Object.entries(base)) {
+    const upper = name.toUpperCase();
+    if (PASSED.has(upper) || upper.startsWith('LC_') || allowed.includes(name)) env[name] = value;
+  }
+  return { ...env, ...credential.env };
+}
+
+/** @returns {Credential} */
+export function resolveCredential(provider, mode, secret, secretName) {
+  if (mode === 'machine') return { kind: 'machine', env: {} };
+  const value = (secret ?? '').trim();
+  if (!value) throw new Error('There is no GitHub secret `' + secretName + '`. Add it, or change who runs this ticket.');
+  if (value.startsWith('{')) {
+    throw new Error('`' + secretName + '` holds a login file. Such a file changes when it is refreshed, so it cannot live in a secret. Use a token or an API key, or `"accounts": { "mode": "machine" }`.');
+  }
+  return provider.credential(value);
+}
+
+/** A sentence to show at every start, or null. */
+export const accountWarning = (mode, credential) =>
+  mode === 'shared' && credential.kind === 'subscription'
+    ? 'This session uses one person\'s subscription login for everybody, which the vendor\'s terms do not allow. Put an API key in the shared secret instead.'
+    : null;

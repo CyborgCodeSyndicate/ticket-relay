@@ -1,0 +1,244 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ticket Relay",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "jira": {
+      "description": "How tickets are read.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readyLabel": {
+          "description": "A ticket with this label gets a session.",
+          "type": "string",
+          "default": "ai-ready"
+        },
+        "doneStatuses": {
+          "description": "Status names that mean done. Empty: every status in the green \"Done\" category.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "repositoryField": {
+          "description": "Jira field that names the ticket's repository (\"name\" or \"owner/name\"). Empty: the repository the workflow runs in.",
+          "type": "string",
+          "default": ""
+        },
+        "accountField": {
+          "description": "Jira field with the person whose account runs the session.",
+          "type": "string",
+          "default": "Assignee"
+        },
+        "members": {
+          "description": "Jira people fields whose people are invited to the channel. \"Watchers\" works too.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Watchers",
+            "Assignee"
+          ]
+        }
+      }
+    },
+    "git": {
+      "description": "Branches.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "description": "The work branch, shared by the tickets of a feature. Names: {feature.key} {feature.title}.",
+          "type": "string",
+          "default": "feature/{feature.key}-{feature.title}"
+        },
+        "base": {
+          "description": "Where new branches start. Empty: the repository's default branch.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "slack": {
+      "description": "Channels and commands.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {
+          "description": "A message that starts with this is a command. Mentioning the app works too.",
+          "type": "string",
+          "default": "@ai"
+        },
+        "private": {
+          "description": "Create private channels.",
+          "type": "boolean",
+          "default": true
+        },
+        "commands": {
+          "description": "Who may command a session: every member of the workspace in the channel, or only the owner of the account.",
+          "enum": [
+            "members",
+            "owner"
+          ],
+          "default": "members"
+        },
+        "pollSeconds": {
+          "description": "How often the channel is read.",
+          "type": "number",
+          "default": 10
+        },
+        "taskChannel": {
+          "description": "Channel name of a ticket. Names: {feature.key} {feature.title} {task.key} {task.title} {repository}.",
+          "type": "string",
+          "default": "{feature.key}-{task.key}-{task.title}"
+        },
+        "featureChannel": {
+          "description": "Channel name of a feature.",
+          "type": "string",
+          "default": "{feature.key}-{feature.title}"
+        }
+      }
+    },
+    "agent": {
+      "description": "The coding agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "description": "The agent when neither a label (ai:claude, ai:codex) nor \"people\" says otherwise.",
+          "enum": [
+            "claude",
+            "codex"
+          ],
+          "default": "claude"
+        },
+        "approvals": {
+          "description": "\"ask\": risky commands ask in Slack. \"never\": everything is allowed; only for a throwaway machine.",
+          "enum": [
+            "ask",
+            "never"
+          ],
+          "default": "ask"
+        },
+        "taskCommand": {
+          "description": "First command of a ticket's session. {skill} is \"/\" for Claude Code and \"$\" for Codex: \"{skill}implement {task.key}\".",
+          "type": "string",
+          "default": "Read the ticket below, look at the code, propose a short plan and wait for approval before you change anything."
+        },
+        "featureCommand": {
+          "description": "First command of the session after a feature's last ticket. Empty: no such session.",
+          "type": "string",
+          "default": "Every ticket of the feature below is done. Check that the work fits together across its repositories, say what you found, then wait."
+        },
+        "allow": {
+          "description": "Commands that never ask, such as [\"npm test\", \"npm run lint\"]. Plain arguments may follow; anything that chains or redirects still asks.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "args": {
+          "description": "Extra command line arguments for each agent.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude": {
+              "description": "For example [\"--model\", \"sonnet\"].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "codex": {
+              "description": "For example [\"-c\", \"model_reasoning_effort=high\"].",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            }
+          }
+        },
+        "env": {
+          "description": "Names of environment variables the agent may see, besides the usual ones.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "accounts": {
+      "description": "Whose login runs the agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "description": "\"personal\": secret CLAUDE_<PERSON> or CODEX_<PERSON> of the assignee. \"shared\": CLAUDE_SHARED or CODEX_SHARED for everybody; use an API key. \"machine\": the login on the runner.",
+          "enum": [
+            "personal",
+            "shared",
+            "machine"
+          ],
+          "default": "personal"
+        }
+      }
+    },
+    "session": {
+      "description": "Limits. null means the default for the machine.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxHours": {
+          "description": "After this the session moves to a new run. Default: 5 on GitHub-hosted runners, 20 on your own.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "idleMinutes": {
+          "description": "After this without a message the session pauses. Default: 30 on GitHub-hosted runners, 480 (eight hours) on your own.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "people": {
+      "description": "By Jira display name: an email when Jira hides it or it differs from Slack's, and a preferred agent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "claude",
+              "codex"
+            ]
+          }
+        }
+      }
+    },
+    "allowPublicRepository": {
+      "description": "Run in a public repository although everybody can read its logs and branches.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

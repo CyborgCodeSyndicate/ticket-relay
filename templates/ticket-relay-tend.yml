@@ -1,0 +1,31 @@
+# Copy to .github/workflows/ticket-relay-tend.yml. Wakes paused sessions somebody wrote to in Slack,
+# and restarts sessions whose machine went away. In a private repository GitHub bills every run on its own
+# machines as one minute: about 2,900 a month at this pace. Run it on a machine of yours, or less often, to save them.
+name: ticket-relay-tend
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: ticket-relay-tend
+    permissions: { contents: read, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: .github, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: CyborgCodeSyndicate/ticket-relay@RELAY_COMMIT_SHA
+        with:
+          run: tend
+          workflow: ticket-relay.yml   # the workflow to start
+          jira-url: ${{ vars.JIRA_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
