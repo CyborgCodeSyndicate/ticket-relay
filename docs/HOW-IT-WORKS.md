@@ -101,8 +101,11 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 3. The move to a new run after `session.maxHours` (set it to 0.1).
 4. A Codex access token, and API keys.
 5. `claude-cloud` when a run hands over to the next. From the label to the closing summary, and waking after a
-   pause with `session.waitHours`, it worked with the real Claude app.
+   pause with `session.waitHours`, it worked with the real Claude app, and so did an epic: its session started
+   when its last ticket was done, and took commands from the epic's channel.
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
+7. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
+   each repository.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
 eight busy sessions at once, or some twenty-five quiet ones; more need a higher `slack.pollSeconds`. An app
