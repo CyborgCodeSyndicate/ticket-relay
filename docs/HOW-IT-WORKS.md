@@ -44,6 +44,9 @@ and write to it there. The bridge still runs as a job, but only between Slack an
   needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
 - Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
   holds only the timestamps of the messages, never their text, because a repository can be public.
+- What its owner writes in the app is posted in Slack by the session, so that everybody can follow.
+- Until the pause a message goes to the same session, which gets only that message. Set `session.idleMinutes` to 1440 so
+  that a person can answer a day later. While it waits, the session uses a little of the plan every ten minutes.
 - Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
 - `@ai stop` cannot reach it; stop it in the app. After a pause, a message starts a new session that reads the channel.
   With `session.waitHours` the run goes on listening after the pause, so that takes seconds instead of a run of `tend`.

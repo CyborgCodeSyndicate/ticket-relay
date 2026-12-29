@@ -25,6 +25,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.equal(fire.task, 'trig_1');
     assert.match(fire.text, /feature\/SHOP-1-checkout/);
     assert.match(fire.text, /Pay by card/);
+    assert.match(fire.text, /"Relay: From the Claude app: " and their message, word for word/);
     assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
     const thread = org.services.answer('SHOP-2', org.ana.id, 'Relay: *Plan*: a form.\nMilestone: the plan is ready');
     assert.ok(fire.text.includes('thread_ts ' + thread));
@@ -59,7 +60,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     await org.workflow('SHOP-2');
     await org.said('session_1');
     const script = /```sh\n([\s\S]+?)\n```/.exec(org.fires[0].text)[1]
-      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 270/, '+ 2').replace('sleep 10', 'sleep 1');
+      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 570/, '+ 2').replace('sleep 10', 'sleep 1');
     const clone = path.join(org.folder, 'elsewhere');
     org.git(org.folder, 'clone', '--quiet', '--depth=1', pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href, clone);
     const wait = () => execFileSync('sh', ['-c', script], { cwd: clone, encoding: 'utf8' }).trim();
@@ -83,6 +84,20 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     org.say('SHOP-2', org.ana.id, '@ai still there?');
     await org.until('the command', () => news(org, org.fires[0]).length === 1);
     assert.equal(org.fires.length, 1);
+  });
+
+  test('after a long silence the same session gets the new message only, when idleMinutes is long', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { idleMinutes: 1440, maxHours: 0.002 } } });
+    const [bridge] = await org.workflow('SHOP-2');
+    await org.said('session_1');
+    await bridge.done; // the job reached its limit; the session knows nothing of it
+    assert.deepEqual(news(org, org.fires[0]), []);
+    await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
+    const message = org.say('SHOP-2', org.ana.id, '@ai the person is back');
+    await org.until('the message', () => news(org, org.fires[0]).length === 1);
+    assert.deepEqual(news(org, org.fires[0]), [{ messages: [message.ts] }]);
+    assert.equal(org.fires.length, 1);
+    assert.ok(!org.texts('SHOP-2').some((text) => text.includes('Paused')));
   });
 
   test('a pause tells the session, and a message starts a new one that knows the channel', async (t) => {
