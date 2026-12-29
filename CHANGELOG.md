@@ -17,4 +17,4 @@ Actions on your own or GitHub's machines.
 - `claude-cloud`: the session of a feature in several repositories is told to add the others.
 - A ticket that is opened again and done again brings a new session for its feature.
 - Shared workflows, `relay.yml` and `relay-tend.yml`: a project needs only two short files.
-- `claude-cloud`: what people write in the Claude app is posted in Slack too, and waiting uses half as much of the plan.
+- `claude-cloud`: what people write in the Claude app is posted in Slack too. While it waits, the session sleeps and a script listens.

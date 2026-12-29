@@ -46,7 +46,8 @@ and write to it there. The bridge still runs as a job, but only between Slack an
   holds only the timestamps of the messages, never their text, because a repository can be public.
 - What its owner writes in the app is posted in Slack by the session, so that everybody can follow.
 - Until the pause a message goes to the same session, which gets only that message. Set `session.idleMinutes` to 1440 so
-  that a person can answer a day later. While it waits, the session uses a little of the plan every ten minutes.
+  that a person can answer a day later. While it waits, a script listens in the background, and
+  the session sleeps. It wakes for a message, and every two hours to start the script again.
 - Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
 - `@ai stop` cannot reach it; stop it in the app. After a pause, a message starts a new session that reads the channel.
   With `session.waitHours` the run goes on listening after the pause, so that takes seconds instead of a run of `tend`.

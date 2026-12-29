@@ -25,6 +25,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.equal(fire.task, 'trig_1');
     assert.match(fire.text, /feature\/SHOP-1-checkout/);
     assert.match(fire.text, /Pay by card/);
+    assert.match(fire.text, /background command \(run_in_background\) with a time limit of 7200000 ms/);
     assert.match(fire.text, /"Relay: From the Claude app: " and their message, word for word/);
     assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
     const thread = org.services.answer('SHOP-2', org.ana.id, 'Relay: *Plan*: a form.\nMilestone: the plan is ready');
@@ -49,7 +50,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     org.services.answer('SHOP-2', org.ana.id, 'Relay, last: all built');
     assert.equal((await bridge.done).code, 0);
     assert.ok(org.services.texts('SHOP-2').findIndex((text) => text === 'all built') < org.services.texts('SHOP-2').findIndex((text) => text.includes('Session ended')));
-    assert.match(news(org, fire).at(-1).text, /closing summary.*stop waiting/s);
+    assert.match(news(org, fire).at(-1).text, /closing summary.*stop the waiting command/s);
     assert.equal(org.session().status, 'ended');
     assert.equal(org.fires.length, 1);
     assert.ok(!/secretly/.test(bridge.log()), bridge.log());
@@ -60,7 +61,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     await org.workflow('SHOP-2');
     await org.said('session_1');
     const script = /```sh\n([\s\S]+?)\n```/.exec(org.fires[0].text)[1]
-      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 570/, '+ 2').replace('sleep 10', 'sleep 1');
+      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 7000/, '+ 2').replace('sleep 10', 'sleep 1');
     const clone = path.join(org.folder, 'elsewhere');
     org.git(org.folder, 'clone', '--quiet', '--depth=1', pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href, clone);
     const wait = () => execFileSync('sh', ['-c', script], { cwd: clone, encoding: 'utf8' }).trim();
@@ -108,7 +109,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     org.services.answer('SHOP-2', org.ana.id, 'Relay, last: I built the form.');
     await org.said('**Paused.**');
     await bridge.done;
-    assert.match(news(org, org.fires[0]).at(-1).text, /pauses.*stop waiting/s);
+    assert.match(news(org, org.fires[0]).at(-1).text, /pauses.*stop the waiting command/s);
     org.say('SHOP-2', org.ana.id, '@ai go on');
     await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
     await org.said('session_2');
