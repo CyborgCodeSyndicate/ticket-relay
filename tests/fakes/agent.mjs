@@ -13,7 +13,7 @@ const marker = (text, name) => new RegExp('\\[\\[' + name + '(?: ([^\\]]+))?\\]\
 
 export async function work(text, { memory, ask, question }) {
   // Quoted history must not trigger anything again.
-  const now = text.replace(/<channel-history>[\s\S]*<\/channel-history>/, '');
+  const now = text.replace(/<channel-history>[\s\S]*<\/channel-history>|<ticket-summary[\s\S]*?<\/ticket-summary>/g, '');
   if (marker(now, 'crash')) process.exit(9);
   const time = marker(now, 'work')?.[1];
   if (time) await new Promise((resolve) => setTimeout(resolve, Number(time)));

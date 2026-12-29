@@ -8,6 +8,7 @@ export const CONFIG_PATH = '.github/ticket-relay.json';
 export const DEFAULTS = {
   jira: {
     readyLabel: 'ai-ready',
+    readyStatuses: [],
     doneStatuses: [],
     repositoryField: '',
     accountField: 'Assignee',

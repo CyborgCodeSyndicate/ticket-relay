@@ -6,7 +6,7 @@
 
 import { isKey, TICKET } from './jira.mjs';
 import { isLive, isOpen } from './state.mjs';
-import { children, chooseAccount, isDone, loadWork, openChannel, Refusal, secretName } from './work.mjs';
+import { children, chooseAccount, holdsTickets, isDone, isReady, loadWork, openChannel, Refusal, secretName } from './work.mjs';
 
 /**
  * @typedef {{key: string, kind: 'task'|'feature', mode: 'fresh'|'resume'|'restart', provider: string,
@@ -23,18 +23,22 @@ export async function plan(context, { key, restart = false }) {
   const nothing = (reason) => { log.notice('Nothing to start. ' + reason); return []; };
   const live = isLive(issue.session, host.timing);
 
-  if (issue.isFeature) {
+  if (holdsTickets(issue, config)) {
+    // A story that is done may be the last one of an epic.
+    const next = isDone(issue, config) && !restart ? await finishParent(context, issue) : [];
+    if (next.length > 0 && !issue.session) return next;
     if (!issue.session) return nothing(key + ' is a feature; its session starts when all its tickets are done.');
     if (restart) return request(context, issue, 'feature', 'restart');
     if (isOpen(issue.session) && isDone(issue, config) && !issue.state.done) await save(context, issue, { done: true });
-    if (isOpen(issue.session) && !live) return request(context, issue, 'feature', 'resume');
+    if (isOpen(issue.session) && !live) return [...await request(context, issue, 'feature', 'resume'), ...next];
+    if (next.length > 0) return next;
     return nothing(live ? key + ' has a running session.' : 'The session of ' + key + ' has ended.');
   }
 
   if (isDone(issue, config)) return finish(context, issue, live);
   if (live && !restart) return nothing(key + ' has a running session.');
   if (isOpen(issue.session) && !restart) return request(context, issue, issue.session.kind ?? 'task', 'resume');
-  if (!issue.labels.includes(config.jira.readyLabel.toLowerCase()) && !restart) return nothing(key + ' has no label "' + config.jira.readyLabel + '".');
+  if (!isReady(issue, config) && !restart) return nothing(key + ' has no label "' + config.jira.readyLabel + '"' + (config.jira.readyStatuses.length > 0 ? ' and is not in the status ' + config.jira.readyStatuses.join(' or ') : '') + '.');
   if (issue.session && !issue.state.done && !restart) return nothing('A person ended the session of ' + key + '. Run the workflow with "restart" for a new one.');
 
   if (issue.state.done) await save(context, issue, { done: false }); // done before, and opened again
@@ -43,14 +47,18 @@ export async function plan(context, { key, restart = false }) {
 
 const WAITING = 'A session was requested. It starts as soon as a machine is free.';
 
-/** A ticket is done: its session writes a summary; after the feature's last ticket comes the feature's session. */
+/** A ticket is done: its session writes a summary. */
 async function finish(context, issue, live) {
-  const { jira, config, log } = context;
   const requests = [];
   // A running session reads this at its next sign of life; a sleeping one is woken for it.
   if (issue.state.channel && !issue.state.done) await save(context, issue, { done: true });
   if (isOpen(issue.session) && !live) requests.push(...await request(context, issue, issue.session.kind ?? 'task', 'resume'));
+  return [...requests, ...await finishParent(context, issue)];
+}
 
+/** After the feature's last ticket comes the feature's session. */
+async function finishParent(context, issue) {
+  const { jira, config, log } = context;
   if (issue.parent && config.agent.featureCommand.trim()) {
     const feature = await jira.ticket(issue.parent);
     const open = (await children(jira, feature.key)).filter((task) => !isDone(task, config));
@@ -59,10 +67,10 @@ async function finish(context, issue, live) {
     else if (open.length > 0) log.notice('Still open in ' + feature.key + ': ' + open.map((task) => task.key).join(', '));
     else {
       // Its trouble must not keep the ticket's own session from its summary.
-      requests.push(...await request(context, feature, 'feature', 'fresh').catch((error) => { log.warn(feature.key + ': ' + error.message); return []; }));
+      return request(context, feature, 'feature', 'fresh').catch((error) => { log.warn(feature.key + ': ' + error.message); return []; });
     }
   }
-  return requests;
+  return [];
 }
 
 /** @returns {Promise<SessionRequest[]>} */

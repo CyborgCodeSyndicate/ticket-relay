@@ -17,6 +17,14 @@
           "type": "string",
           "default": "ai-ready"
         },
+        "readyStatuses": {
+          "description": "Status names that start a session too, without the label: [\"AI Ready\"].",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
         "doneStatuses": {
           "description": "Status names that mean done. Empty: every status in the green \"Done\" category.",
           "type": "array",
@@ -133,7 +141,7 @@
           "default": "ask"
         },
         "taskCommand": {
-          "description": "First command of a ticket's session. {skill} is \"/\" for Claude Code and \"$\" for Codex: \"{skill}implement {task.key}\".",
+          "description": "First command of a ticket's session. When the ticket's repository is another one, the taskCommand in that repository's own .github/ticket-relay.json wins. {skill} is \"/\" for Claude Code and \"$\" for Codex: \"{skill}implement {task.key}\".",
           "type": "string",
           "default": "Read the ticket below, look at the code, propose a short plan and wait for approval before you change anything."
         },

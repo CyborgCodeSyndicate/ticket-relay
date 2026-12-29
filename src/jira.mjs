@@ -57,6 +57,7 @@ export function jiraClient({ url, email, token }) {
         summary: fields.summary ?? issue.key,
         description: typeof fields.description === 'string' ? fields.description : '',
         isFeature: (fields.issuetype?.hierarchyLevel ?? 0) > 0,
+        subtasks: (fields.subtasks ?? []).map((subtask) => subtask.key),
         parent: fields.parent?.key ?? null,
         status: fields.status?.name ?? '',
         category: fields.status?.statusCategory?.key ?? '',

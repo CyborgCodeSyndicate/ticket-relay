@@ -47,7 +47,8 @@ and write to it there. The bridge still runs as a job, but only between Slack an
 - Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
 - `@ai stop` cannot reach it; stop it in the app. After a pause, a message starts a new session that reads the channel.
   With `session.waitHours` the run goes on listening after the pause, so that takes seconds instead of a run of `tend`.
-- One task has one repository, so a feature whose tickets are in several repositories needs another agent.
+- One task has one repository. When a feature's tickets are in several, its session is told to add the others itself, which
+  its owner's GitHub access must allow. That was tested only against imitations.
 
 **Codex cloud** is not supported, and neither is the usual way of asking for permissions on Anthropic's machines.
 
@@ -62,7 +63,7 @@ Three properties on the Jira ticket, invisible to people:
 
 - `ticket-relay`, written by `plan`: the channel, the feature's branch, and whether the ticket is done.
 - `ticket-relay-session`, written by the running session: who holds it, a sign of life every minute, the
-  agent's conversation id, and the last Slack message it dealt with.
+  agent's conversation id, the last Slack message it dealt with, and its last summary.
 - `ticket-relay-tend`, written by `tend`: what it woke the session for, so that it does so once.
 
 A session that starts writes its id, waits five seconds and reads it back. Of two that start at once, one
@@ -76,12 +77,14 @@ told so and looks at the repository; the command itself is not repeated. 👀 on
 
 | In Jira | Then |
 | --- | --- |
-| label `ai-ready` | a session starts |
+| label `ai-ready`, or a status of `jira.readyStatuses` | a session starts |
 | any change while a session is paused | it wakes |
-| done, for a ticket or a feature with a session | the session writes its summary and ends |
-| done, and it was the feature's last ticket | the feature's session starts, with the feature's assignee |
+| done, for a ticket or a feature with a session | the session writes its summary and ends; a ticket's summary is posted in the feature's channel too |
+| done, and it was the feature's last ticket | the feature's session starts, with the feature's assignee; it waits up to ten minutes for summaries that are still being written |
 | opened again | a new session starts, if the label is still there |
 | any change after `@ai end` | nothing; run the workflow with *restart* |
+
+A feature is an epic, or a story with sub-tasks. A story that is marked as ready itself is worked on as a ticket.
 
 Cancelling a run on GitHub looks like a crash, so `tend` starts it again. The branch keeps its name when the feature gets
 another title. To end a session, write `@ai end`.

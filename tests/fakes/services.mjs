@@ -74,7 +74,8 @@ export async function startServices() {
       fields: {
         summary: issue.summary, description: issue.description, labels: issue.labels, customfield_1: issue.repository ?? null,
         issuetype: { name: issue.level > 0 ? 'Epic' : 'Task', hierarchyLevel: issue.level },
-        status: issue.done ? { name: 'Done', statusCategory: { key: 'done' } } : { name: 'To Do', statusCategory: { key: 'new' } },
+        status: issue.done ? { name: 'Done', statusCategory: { key: 'done' } } : { name: issue.status ?? 'To Do', statusCategory: { key: 'new' } },
+        subtasks: [...issues.values()].filter((i) => i.parent === key && i.level < 0).map((i) => ({ key: i.key })),
         parent: issue.parent && { key: issue.parent }, assignee: issue.assignee ?? null,
       },
     };

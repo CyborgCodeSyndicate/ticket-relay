@@ -105,6 +105,9 @@ export async function leave({ git }, /** @type {Clone} */ { mirror, url }, refer
   await git(['push', '--quiet', url, commit + ':' + reference], mirror, { online: true });
 }
 
+/** A file as it is on the repository's default branch, or null. What the agent changed on its branch does not count. */
+export const published = ({ git }, /** @type {Clone} */ { mirror }, file) => git(['show', 'HEAD:' + file], mirror).catch(() => null);
+
 const unpushed = async (git, dir) => (await git(['rev-list', '--count', 'HEAD', '--not', '--remotes=origin'], dir)) !== '0';
 
 /**

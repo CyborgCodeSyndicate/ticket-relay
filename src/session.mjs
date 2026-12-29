@@ -9,15 +9,19 @@
 import path from 'node:path';
 import { createApprovals } from './approvals.mjs';
 import * as brief from './brief.mjs';
+import { CONFIG_PATH, DEFAULTS, parseConfig } from './config.mjs';
 import { mask } from './host.mjs';
 import { sleep } from './http.mjs';
 import { TICKET } from './jira.mjs';
 import { accountWarning, agentEnv, providers, resolveCredential } from './providers/index.mjs';
 import { SessionLost } from './providers/process.mjs';
 import { commandText } from './slack.mjs';
-import { acquire, LeaseLost } from './state.mjs';
+import { acquire, isOpen, LeaseLost } from './state.mjs';
 import { chooseAccount, loadWork } from './work.mjs';
-import { gitRunner, leave, prepare, remove, rescue, sync } from './workspace.mjs';
+import { gitRunner, leave, prepare, published, remove, rescue, sync } from './workspace.mjs';
+
+/** So much of a summary fits on a ticket. */
+const SUMMARY = 6000;
 
 /**
  * @param {any} context  { jira, slack, config, host, log, env }
@@ -78,6 +82,8 @@ export async function runSession(context, request) {
   let agent = null;
   let work;
   let workspace;
+  let commands = config; // the first command can come from the ticket's own repository
+  let summary = '';      // the agent's last words, for the feature
   /** @type {null|'ended'|'parked'|'relaunching'|'lost'|'stopped'} */
   let outcome = null;
   let turnStarted = 0; // 0 while the agent is idle
@@ -116,8 +122,8 @@ export async function runSession(context, request) {
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
-      place: { thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, silence: (host.idleMinutes + 60) * 60 },
-      news: (reference, message) => leave({ git }, workspace.clones[0], reference, message),
+      place: { thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
+      news: (reference, message) => leave({ git }, home(), reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
         lastActive = Date.now();
@@ -129,6 +135,9 @@ export async function runSession(context, request) {
     });
     await save({ agentSession: agent.id, machine: host.machine() });
   }
+
+  /** The repository an agent elsewhere starts in: the workflow's own, when the work is there too. */
+  const home = () => workspace.clones.find((clone) => clone.name === host.repository) ?? workspace.clones[0];
 
   /** A new agent session that learns from Jira, the branch and the channel what happened before. */
   async function takeOver() {
@@ -142,7 +151,7 @@ export async function runSession(context, request) {
       if (!text || (!message.bot_id && (await slack.refusal(message.user, { owner })))) continue;
       messages.push({ from: message.bot_id ? 'You or Ticket Relay' : (await slack.user(message.user)).real_name, text });
     }
-    return brief.handoverPrompt(work, messages, config, skill) + '\n\n';
+    return brief.handoverPrompt(work, messages, commands, skill) + '\n\n';
   }
 
   /** One turn: the agent works, its closing message is posted, its commits are pushed. */
@@ -202,6 +211,28 @@ export async function runSession(context, request) {
     for (const line of brief.milestones(text)) await post('**' + key + ' · ' + issue.summary + '**: ' + line, work.feature.state.channel);
   }
 
+  async function remember(text) {
+    summary = text.slice(0, SUMMARY);
+    await save({ summary });
+  }
+
+  /** The ticket is done: its summary goes to the people of the feature. */
+  async function handIn() {
+    if (!summary || kind !== 'task' || work.feature.key === key || !work.feature.state.channel) return;
+    const title = key + ' · ' + issue.summary;
+    if (provider.elsewhere) await slack.repeat(work.feature.state.channel, '*' + title + '*: done\n' + summary).catch((error) => log.warn(error.message));
+    else await post('**' + title + '**: done\n' + summary, work.feature.state.channel);
+  }
+
+  /** The last ticket is often still writing its summary when the feature's session starts. */
+  async function waitForSummaries() {
+    const until = Date.now() + timing.closing * 1000;
+    while (!outcome && Date.now() < until && work.tasks.some((task) => isOpen(task.session))) {
+      await sleep(config.slack.pollSeconds * 1000);
+      work = { ...work, tasks: (await loadWork({ ...context, issue, kind })).tasks };
+    }
+  }
+
   /** Repeat in the channel what an agent elsewhere wrote in its thread, one reader at a time. */
   let heard = before?.heard ?? '0';
   let goodbye = false;
@@ -214,6 +245,7 @@ export async function runSession(context, request) {
         await slack.repeat(channel, answer.text);
         await announce(answer.text);
         goodbye ||= answer.last;
+        if (answer.last) await remember(answer.text);
         lastActive = Date.now();
       }
       heard = message.ts;
@@ -353,11 +385,18 @@ export async function runSession(context, request) {
   let failure = null;
   try {
     every(Math.min(1000, timing.beat * 250), beat);
-    work = await loadWork({ ...context, issue, kind });
-    await save({ status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
+    work = { ...(await loadWork({ ...context, issue, kind })), elsewhere: provider.elsewhere };
+    summary = before?.summary ?? '';
+    await save({ summary, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
     workspace = await prepare({ git, server: host.server, dir, repositories: work.repositories, branch: work.branch, base: config.git.base,
       // Commits in a public repository carry no email of a person.
       person: host.isPublic() ? { ...person, email: null } : person });
+
+    if (kind === 'task' && work.repositories[0] !== host.repository) {
+      const own = await published({ git }, workspace.clones[0], CONFIG_PATH);
+      const { taskCommand } = parseConfig(own ?? '{}', work.repositories[0] + ' ' + CONFIG_PATH).agent;
+      if (taskCommand !== DEFAULTS.agent.taskCommand) commands = { ...config, agent: { ...config.agent, taskCommand } };
+    }
 
     let known = before?.agentSession && before.machine === host.machine() ? before.agentSession : null;
     // An agent elsewhere goes on without the bridge, until it is told to pause.
@@ -377,7 +416,8 @@ export async function runSession(context, request) {
       seen = ts ?? String(startedAt / 1000);
       await save({ cursor: position() });
       if (work.feature.key !== key && work.feature.state.channel) await post('**' + key + ' · ' + issue.summary + '**: started' + (person.name ? ', run by ' + person.name : '') + '. [Its channel](https://slack.com/app_redirect?channel=' + channel + ').', work.feature.state.channel);
-      push({ step: 'first', text: brief.firstPrompt(work, config, skill) });
+      if (kind === 'feature') await waitForSummaries();
+      push({ step: 'first', text: brief.firstPrompt(work, commands, skill) });
     } else {
       if (before.status !== 'relaunching') await post('Back again' + (before.status === 'parked' ? '.' : ' after an interruption.'));
       if (before.busy) push({ step: 'resume', text: brief.resumePrompt() });
@@ -399,7 +439,8 @@ export async function runSession(context, request) {
         await turn(brief.commandsPrompt(batch, skill), batch);
         continue;
       }
-      const { status: how } = await turn(next.text);
+      const { status: how, text: said } = await turn(next.text);
+      if (next.step === 'done' && how === 'completed' && said) await remember(said);
       if (next.step === 'done' && how !== 'interrupted') finish('ended', '');
     }
     // The disk goes away: what the agent knows is written down first.
@@ -414,6 +455,7 @@ export async function runSession(context, request) {
       clearTimeout(timer);
       await save({ busy });
     }
+    if (outcome === 'ended' && doneAsked) await handIn();
   } catch (error) {
     if (error instanceof LeaseLost) outcome = 'lost';
     else { failure = error; outcome = 'parked'; }

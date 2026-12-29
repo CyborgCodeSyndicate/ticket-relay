@@ -20,13 +20,14 @@ Jira label ──► GitHub Actions ──► your machine:  Ticket Relay ⇄ Cl
 ## What happens
 
 1. Somebody adds the label `ai-ready` to a ticket. Ticket Relay creates a channel for the ticket and one
-   for its feature (the parent), and invites the watchers and the assignee.
+   for its feature (the parent: an epic, or a story with sub-tasks), and invites the watchers and the assignee of each.
 2. A session starts on the branch `feature/<KEY>-<title>`, which the tickets of a feature share. Its first
    command is yours to choose; by default the agent proposes a plan and waits.
 3. In the channel, `@ai <message>` goes to the agent; everything else is just chat. Each turn of the agent
    ends with a message there, and its commits are pushed.
-4. When the ticket is done in Jira, the agent writes a summary and the session ends. After the last ticket
-   of a feature, one more session looks at the whole feature, with every repository it touched.
+4. When the ticket is done in Jira, the agent writes a summary, also into the feature's channel, and the session
+   ends. After the last ticket of a feature, one more session starts in the feature's channel, with the account of
+   the feature's assignee, every repository it touched and the summaries of its tickets.
 
 | In the channel (not in a thread) | |
 | --- | --- |
@@ -70,6 +71,7 @@ register several on one machine; when all are busy, a new session waits its turn
 - Trigger: *Field value changed*, fields Status, Labels and Assignee.
 - Condition: *JQL*, `labels in (ai-ready, ticket-relay-open)`. Without it every change of every ticket starts
   a run, which GitHub bills as a minute in a private repository. Leave `ai-ready` on finished tickets.
+  With `jira.readyStatuses`, add `or status = "AI Ready"`.
 - Action: *Send web request*, `POST` to
   `https://api.github.com/repos/OWNER/REPO/actions/workflows/ticket-relay.yml/dispatches`
 - Headers: `Authorization: Bearer <token>` (hidden) and `Accept: application/vnd.github+json`. The token is
@@ -148,10 +150,14 @@ described in [`schema/config.schema.json`](schema/config.schema.json), which you
   `people`, else `agent.provider`.
 - **Fewer questions**: commands under `agent.allow` never ask, with plain arguments or without; anything chained to
   them does. `"approvals": "never"` stops all questions; use it only on a throwaway machine.
+- **Start by status**: `"readyStatuses": ["AI Ready"]` under `jira` starts a session when a ticket is moved there, without
+  the label.
 - **Several repositories**: name the Jira field that holds a ticket's repository in `jira.repositoryField`,
   run the workflow in one private repository, and add the secret `TICKET_RELAY_GIT_TOKEN`, a fine-grained
   token with *Contents: read and write* on the repositories. It is also what makes pushes start your CI:
-  pushes with GitHub's own job token never do.
+  pushes with GitHub's own job token never do. A repository can have its own `agent.taskCommand`, in its
+  `.github/ticket-relay.json` on the default branch, such as `{skill}automate-tests {task.key}`. Its other settings do
+  not count there: they belong to the repository that runs the workflow.
 - **`people`**: for a person whose email Jira hides, or whose Slack email is another one.
 - **Skills, plugins and rules** come from your repository, as always: `.claude/`, `CLAUDE.md`, `.agents/`,
   `AGENTS.md`. Claude Code does not follow a repository's own *allow* rules in a folder nobody confirmed, so use

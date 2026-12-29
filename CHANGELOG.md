@@ -10,3 +10,8 @@ Actions on your own or GitHub's machines.
 - The template runs `tend` at minutes 7, 22, 37 and 52, away from the times when GitHub delays schedules.
 - New agent `claude-cloud`: the session runs in the Claude app, where people can open it, and Slack stays connected.
 - `session.waitHours`: a run goes on listening after a session in the Claude app paused, so that a message wakes it at once.
+- A story with sub-tasks is a feature too, not only an epic.
+- The summary of a finished ticket is posted in the feature's channel, and the feature's session starts with all of them.
+- `jira.readyStatuses`: a status can start a session, instead of the label.
+- A repository can choose its own `agent.taskCommand` when the workflow runs in another one.
+- `claude-cloud`: the session of a feature in several repositories is told to add the others.

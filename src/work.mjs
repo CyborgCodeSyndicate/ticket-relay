@@ -12,6 +12,14 @@ export const isDone = (issue, config) =>
     ? config.jira.doneStatuses.some((name) => name.toLowerCase() === issue.status.toLowerCase())
     : issue.category === 'done';
 
+/** People want a session for it: by its label, or by its status. */
+export const isReady = (issue, config) =>
+  issue.labels.includes(config.jira.readyLabel.toLowerCase()) || config.jira.readyStatuses.some((name) => name.toLowerCase() === issue.status.toLowerCase());
+
+/** Its work is in the tickets below it: an epic, or a story with sub-tasks that is not itself marked as ready. */
+export const holdsTickets = (issue, config) =>
+  issue.isFeature || issue.session?.kind === 'feature' || (issue.subtasks.length > 0 && !isReady(issue, config) && !issue.session);
+
 /** "owner/name" for a ticket: the configured field, or the repository the workflow runs in. */
 function repositoryOf(issue, config, host) {
   const own = config.jira.repositoryField ? fieldText(issue.field(config.jira.repositoryField)) : host.repository;
@@ -27,9 +35,11 @@ function repositoryOf(issue, config, host) {
 export async function loadWork({ jira, config, host, issue, kind }) {
   const feature = kind === 'feature' || !issue.parent ? issue : await jira.ticket(issue.parent);
   // Read one by one: Jira's search can lag behind a status that just changed.
-  const tasks = kind === 'feature' ? await children(jira, issue.key) : [];
+  const below = kind === 'feature' ? await children(jira, issue.key) : [];
+  // A story in an epic may only hold sub-tasks: they name the repositories.
+  const tasks = (await Promise.all(below.map(async (task) => (holdsTickets(task, config) ? [task, ...await children(jira, task.key)] : [task])))).flat();
   const repositories = kind === 'feature'
-    ? [...new Set(tasks.map((task) => repositoryOf(task, config, host)))]
+    ? [...new Set(tasks.filter((task) => !holdsTickets(task, config)).map((task) => repositoryOf(task, config, host)))]
     : [repositoryOf(issue, config, host)];
   if (repositories.length === 0) throw new Refusal(issue.key + ' has no tickets, so there is no repository to look at.');
   const folders = repositories.map((name) => name.split('/')[1].toLowerCase());
@@ -76,7 +86,7 @@ export async function openChannel({ jira, slack, config, log }, issue, feature, 
     const name = slug(fill(template, { feature, task: issue, repository: repository && slug(repository.split('/')[1]) }), 80);
     issue.state.channel = await slack.openChannel(name, config.slack.private);
     await jira.write(issue.key, 'ticket-relay', issue.state);
-    if (issue.isFeature) await slack.post(issue.state.channel, '## ' + issue.key + ' · ' + issue.summary + '\nMilestones of [this feature](' + issue.url + ') are posted here. Each ticket gets its own channel.');
+    if (!repository) await slack.post(issue.state.channel, '## ' + issue.key + ' · ' + issue.summary + '\nMilestones and summaries of [this feature](' + issue.url + ') are posted here. Each ticket gets its own channel.');
   }
   const users = (await Promise.all(config.jira.members.map(issue.people))).flat();
   for (const person of new Map(users.map((user) => [user.accountId, toPerson(user, config.people)])).values()) {

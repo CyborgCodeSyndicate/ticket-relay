@@ -9,16 +9,17 @@ export const loadRules = () => fs.readFileSync(new URL('../session-rules.md', im
 const safe = (text) => text.replace(/</g, '&lt;');
 
 /** What the work is; the same text starts a session and rebuilds a lost one. */
-export function describe({ issue, feature, kind, repositories, branch, tasks }) {
+export function describe({ issue, feature, kind, repositories, branch, tasks, elsewhere = false }) {
   const ticket = (t) => ['<ticket key="' + t.key + '" url="' + t.url + '">', safe(t.summary), '', safe(t.description).slice(0, 20_000), '</ticket>'].join('\n');
   return [
     'Work branch, already checked out: ' + branch,
-    repositories.length > 1 ? 'Repositories, each in its own folder here: ' + repositories.join(', ') : 'Repository: ' + repositories[0],
+    repositories.length > 1 ? (elsewhere ? 'Repositories: ' : 'Repositories, each in its own folder here: ') + repositories.join(', ') : 'Repository: ' + repositories[0],
     '',
     'From Jira, a description of the work:',
     ticket(issue),
     ...(kind === 'task' && feature.key !== issue.key ? ['', 'It belongs to this feature:', ticket(feature)] : []),
     ...(tasks?.length ? ['', 'Its tickets, all done: ' + tasks.map((t) => t.key + ' ' + safe(t.summary)).join('; ')] : []),
+    ...(tasks ?? []).filter((t) => t.session?.summary).flatMap((t) => ['', '<ticket-summary key="' + t.key + '">', safe(t.session.summary), '</ticket-summary>']),
   ].join('\n');
 }
 
@@ -46,7 +47,7 @@ export const closingPrompt = () =>
 
 export const donePrompt = (elsewhere = false) =>
   'The ticket is done in Jira. Write the closing summary for the people in the channel: what was built, decisions taken, anything left open. ' +
-  'Do not change anything. Add one "Milestone:" line that sums it up for the feature\'s channel.' + (elsewhere ? ' Post it as your last message, then stop waiting and end your turn.' : '');
+  'It is also posted in the feature\'s channel, and the session for the whole feature starts from it. Do not change anything.' + (elsewhere ? ' Post it as your last message, then stop waiting and end your turn.' : '');
 
 /** For an agent that runs elsewhere and waits: nobody will write to it any more. */
 export const leavePrompt = (paused) =>
