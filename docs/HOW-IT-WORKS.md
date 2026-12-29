@@ -81,7 +81,7 @@ told so and looks at the repository; the command itself is not repeated. 👀 on
 | any change while a session is paused | it wakes |
 | done, for a ticket or a feature with a session | the session writes its summary and ends; a ticket's summary is posted in the feature's channel too |
 | done, and it was the feature's last ticket | the feature's session starts, with the feature's assignee; it waits up to ten minutes for summaries that are still being written |
-| opened again | a new session starts, if the label is still there |
+| opened again | a new session starts, if the label is still there. When the ticket is done again, its feature gets a new session too, unless the last one is still open |
 | any change after `@ai end` | nothing; run the workflow with *restart* |
 
 A feature is an epic, or a story with sub-tasks. A story that is marked as ready itself is worked on as a ticket.

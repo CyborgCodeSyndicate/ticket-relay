@@ -50,24 +50,29 @@ const WAITING = 'A session was requested. It starts as soon as a machine is free
 /** A ticket is done: its session writes a summary. */
 async function finish(context, issue, live) {
   const requests = [];
+  const news = Boolean(issue.state.channel) && !issue.state.done;
   // A running session reads this at its next sign of life; a sleeping one is woken for it.
-  if (issue.state.channel && !issue.state.done) await save(context, issue, { done: true });
+  if (news) await save(context, issue, { done: true });
   if (isOpen(issue.session) && !live) requests.push(...await request(context, issue, issue.session.kind ?? 'task', 'resume'));
-  return [...requests, ...await finishParent(context, issue)];
+  return [...requests, ...await finishParent(context, issue, news)];
 }
 
-/** After the feature's last ticket comes the feature's session. */
-async function finishParent(context, issue) {
+/**
+ * After the feature's last ticket comes the feature's session. Another one comes when a ticket was opened again and is
+ * done again (`news`), but not for every later change of a ticket that is done.
+ */
+async function finishParent(context, issue, news = false) {
   const { jira, config, log } = context;
   if (issue.parent && config.agent.featureCommand.trim()) {
     const feature = await jira.ticket(issue.parent);
     const open = (await children(jira, feature.key)).filter((task) => !isDone(task, config));
     if (!feature.state.channel) log.notice('Ticket Relay did not work on ' + feature.key + '.');
-    else if (feature.session) log.notice(feature.key + ' already has its session.');
+    else if (isOpen(feature.session) || (feature.session && !news)) log.notice(feature.key + ' already has its session.');
     else if (open.length > 0) log.notice('Still open in ' + feature.key + ': ' + open.map((task) => task.key).join(', '));
     else {
       // Its trouble must not keep the ticket's own session from its summary.
-      return request(context, feature, 'feature', 'fresh').catch((error) => { log.warn(feature.key + ': ' + error.message); return []; });
+      if (feature.state.done && !isDone(feature, config)) await save(context, feature, { done: false });
+      return request(context, feature, 'feature', feature.session ? 'restart' : 'fresh').catch((error) => { log.warn(feature.key + ': ' + error.message); return []; });
     }
   }
   return [];

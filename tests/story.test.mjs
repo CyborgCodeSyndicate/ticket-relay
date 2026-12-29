@@ -70,6 +70,24 @@ describe('a story with sub-tasks', { concurrency: 4 }, () => {
     assert.deepEqual((await org.plan('SHOP-10')).sessions.map(({ key, kind }) => [key, kind]), [['SHOP-1', 'feature']]);
   });
 
+  test('the same story again: a ticket that was opened again and is done again brings a new session for the story', async (t) => {
+    const { org, front, back } = await story(t);
+    back.done = true;
+    for (const round of [1, 2]) {
+      const [one] = await org.workflow('SHOP-11');
+      await org.until('the start ' + round, () => org.texts('SHOP-11').filter((text) => text.includes('Did (turn 1)')).length === round);
+      front.done = true;
+      const requests = await org.workflow('SHOP-11');
+      assert.equal(requests.length, 1, 'round ' + round);
+      await one.done;
+      await org.until('the story ' + round, () => org.texts('SHOP-10').filter((text) => text.includes('Did (turn 1) Every ticket')).length === round);
+      org.say('SHOP-10', org.ana.id, '@ai end');
+      await requests[0].done;
+      assert.deepEqual((await org.plan('SHOP-11')).sessions, [], 'another change of a finished ticket starts nothing');
+      front.done = false;
+    }
+  });
+
   test('a status can start a session instead of the label', async (t) => {
     const { org } = await story(t, { config: { jira: { repositoryField: 'Repository', readyStatuses: ['AI Ready'] } } });
     const third = org.issue('SHOP-13', { level: -1, parent: 'SHOP-10', assignee: org.ana.jira, repository: 'shop' });
