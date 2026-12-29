@@ -97,8 +97,8 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 2. A permission request that is answered after ten minutes.
 3. The move to a new run after `session.maxHours` (set it to 0.1).
 4. A Codex access token, and API keys.
-5. `claude-cloud` after a pause, and when a run hands over to the next. From the label to the closing summary it
-   worked with the real Claude app.
+5. `claude-cloud` when a run hands over to the next. From the label to the closing summary, and waking after a
+   pause with `session.waitHours`, it worked with the real Claude app.
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
