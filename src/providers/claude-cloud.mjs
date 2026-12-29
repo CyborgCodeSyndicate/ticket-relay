@@ -80,7 +80,7 @@ while [ $(date +%s) -lt $end ]; do
   fi
   sleep 10
 done
-if [ $(( $(date +%s) - $(stat -c %Y $seen) )) -gt ${silence} ]; then echo '{"text":"Ticket Relay is silent. Stop waiting and end your turn."}'
+if [ $(( $(date +%s) - $(stat -c %Y $seen 2>/dev/null || stat -f %m $seen) )) -gt ${silence} ]; then echo '{"text":"Ticket Relay is silent. Stop waiting and end your turn."}'
 else echo 'Nothing yet. Run it again.'; fi`;
 
 const elsewhere = (repositories, home) => repositories.length < 2 ? '' : `
