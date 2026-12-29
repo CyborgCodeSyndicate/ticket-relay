@@ -18,7 +18,7 @@ jobs:
         with: { sparse-checkout: .github, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
-      - uses: CyborgCodeSyndicate/ticket-relay@fe3a1babdcc379bf6aed99ee4f3c012ac2f856d9
+      - uses: CyborgCodeSyndicate/ticket-relay@62fb07972ef3c6f83658403692a0b4db4308bdb1
         with:
           run: tend
           workflow: ticket-relay.yml
