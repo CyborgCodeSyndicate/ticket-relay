@@ -1,0 +1,16 @@
+# Copy to .github/workflows/ticket-relay-tend.yml. Replace RELAY_COMMIT_SHA (a full commit SHA).
+name: ticket-relay-tend
+
+on:
+  schedule:
+    # Not on the full hour or quarter: GitHub delays and drops schedules when most of them are due.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tend:
+    uses: CyborgCodeSyndicate/ticket-relay/.github/workflows/relay-tend.yml@RELAY_COMMIT_SHA
+    permissions: { contents: read, actions: write }
+    secrets: inherit

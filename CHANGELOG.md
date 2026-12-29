@@ -16,3 +16,4 @@ Actions on your own or GitHub's machines.
 - A repository can choose its own `agent.taskCommand` when the workflow runs in another one.
 - `claude-cloud`: the session of a feature in several repositories is told to add the others.
 - A ticket that is opened again and done again brings a new session for its feature.
+- Shared workflows, `relay.yml` and `relay-tend.yml`: a project needs only two short files.

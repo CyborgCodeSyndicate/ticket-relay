@@ -61,6 +61,11 @@ and replace `RELAY_COMMIT_SHA`. Copy
 [`templates/ticket-relay-tend.yml`](templates/ticket-relay-tend.yml) too: it wakes paused sessions and
 restarts crashed ones.
 
+For sessions in the Claude app, or on a machine that has Node, git and the agent, take the short files instead,
+[`ticket-relay-short.yml`](templates/ticket-relay-short.yml) and
+[`ticket-relay-tend-short.yml`](templates/ticket-relay-tend-short.yml): they call the shared workflows of this repository. The
+long ones are for a machine on which your project needs steps of its own.
+
 **5. A machine.** Register a [self-hosted runner](https://docs.github.com/actions/how-tos/manage-runners/self-hosted-runners/add-runners)
 with the label `ticket-relay`; it needs Node 22, git and the agent. One runner runs one session, so
 register several on one machine; when all are busy, a new session waits its turn. To try it without a machine, set `runs-on: ubuntu-latest`; read

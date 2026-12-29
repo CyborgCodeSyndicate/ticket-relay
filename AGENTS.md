@@ -39,6 +39,8 @@ npm run try -- claude                  # real Claude Code or Codex against an im
   never in the agent's clone (`src/workspace.mjs`).
 - **One writer for each Jira property**: `plan`, the session that holds the lease, `tend`.
 - **Every fix gets a test** that fails without it. Put the situation in the name.
+- The shared workflows pin this repository's own action to a commit. After a change in `src/`, move that pin in a
+  second commit, or projects go on running the old code.
 - A changed setting needs four places: `DEFAULTS`, `schema/config.schema.json`, the README, a test.
 - Say in `docs/HOW-IT-WORKS.md` what is not proven. Never claim that something was tried when it was not.
 

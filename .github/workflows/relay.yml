@@ -1,0 +1,63 @@
+# Shared: looks at one ticket and runs its session. A project calls it from its own ticket-relay.yml;
+# templates/ticket-relay-short.yml is that file.
+name: relay
+
+on:
+  workflow_call:
+    inputs:
+      ticket: { description: "Jira key, or doctor", required: true, type: string }
+      restart: { description: "Replace the session by a new one", type: boolean, default: false }
+      runs-on: { description: "The session's machine, as JSON", type: string, default: '"ubuntu-latest"' }
+      timeout-minutes: { description: "Of the session's job", type: number, default: 355 }
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: ticket-relay-plan-${{ inputs.ticket }}
+    permissions: { contents: read }
+    outputs:
+      sessions: ${{ steps.plan.outputs.sessions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: .github, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - id: plan
+        uses: CyborgCodeSyndicate/ticket-relay@fbb0c978a2263efc408ed0b652d77aea1d4b10f2
+        with:
+          run: plan
+          ticket: ${{ inputs.ticket }}
+          restart: ${{ inputs.restart }}
+          jira-url: ${{ vars.JIRA_URL || secrets.JIRA_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL || secrets.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  session:
+    needs: plan
+    if: needs.plan.outputs.sessions != '[]' && needs.plan.outputs.sessions != ''
+    strategy:
+      fail-fast: false
+      matrix: { session: "${{ fromJSON(needs.plan.outputs.sessions) }}" }
+    name: session ${{ matrix.session.key }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions: { contents: write, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: .github, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: CyborgCodeSyndicate/ticket-relay@fbb0c978a2263efc408ed0b652d77aea1d4b10f2
+        with:
+          run: session
+          session: ${{ toJSON(matrix.session) }}
+          agent-credential: ${{ secrets[matrix.session.secret || 'NONE'] }}
+          git-token: ${{ secrets.TICKET_RELAY_GIT_TOKEN }}
+          jira-url: ${{ vars.JIRA_URL || secrets.JIRA_URL }}
+          jira-email: ${{ vars.JIRA_EMAIL || secrets.JIRA_EMAIL }}
+          jira-api-token: ${{ secrets.JIRA_API_TOKEN }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
