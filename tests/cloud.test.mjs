@@ -101,6 +101,41 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.match(org.fires[1].text, /go on/);
   });
 
+  test('with waitHours the run goes on listening after a pause, also after it moved', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { idleMinutes: 0.05, waitHours: 1, maxHours: 0.004 } } });
+    const [bridge] = await org.workflow('SHOP-2');
+    await org.said('session_1');
+    await org.until('the pause', () => news(org, org.fires[0]).length === 1);
+    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: half of it is built');
+    await org.said('a new session goes on from here');
+    await bridge.done;
+    assert.equal(org.session().status, 'relaunching');
+    assert.equal(org.fires.length, 1);
+    await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
+    org.say('SHOP-2', org.ana.id, '@ai build the rest');
+    await org.said('session_2');
+    assert.match(org.fires[1].text, /half of it is built/);
+    assert.match(org.fires[1].text, /build the rest/);
+    assert.equal(org.session().asleep, 0);
+  });
+
+  test('a message wakes a paused agent in the same run, and Done ends one that sleeps', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK }, session: { idleMinutes: 0.05, waitHours: 1 } } });
+    const [bridge] = await org.workflow('SHOP-2');
+    for (const count of [1, 2]) {
+      await org.said('session_' + count);
+      await org.until('pause ' + count, () => news(org, org.fires[count - 1]).length === 1);
+      org.services.answer('SHOP-2', org.ana.id, 'Relay, last: part ' + count);
+      await org.until('sleep ' + count, () => org.services.texts('SHOP-2').filter((text) => text.includes('goes on from here')).length === count);
+      if (count === 1) org.say('SHOP-2', org.ana.id, '@ai go on');
+    }
+    org.task.done = true;
+    await org.plan('SHOP-2');
+    assert.equal((await bridge.done).code, 0);
+    assert.equal(org.session().status, 'ended');
+    assert.equal(org.fires.length, 2);
+  });
+
   test('a start that fails is said in the channel, and the next try says everything again', async (t) => {
     const org = await cloud(t);
     org.services.fail.push({ match: '/fire', status: 500, times: 1 });

@@ -33,7 +33,7 @@ export const DEFAULTS = {
     env: [],
   },
   accounts: { mode: 'personal' },
-  session: { maxHours: null, idleMinutes: null },
+  session: { maxHours: null, idleMinutes: null, waitHours: 0 },
   people: {},
   allowPublicRepository: false,
 };
@@ -54,7 +54,7 @@ const TEMPLATES = {
   'agent.taskCommand': [...TASK, 'skill'],
   'agent.featureCommand': [...FEATURE, 'skill'],
 };
-const MINIMUM = { 'slack.pollSeconds': 1, 'session.maxHours': 0.001, 'session.idleMinutes': 0.001 };
+const MINIMUM = { 'slack.pollSeconds': 1, 'session.maxHours': 0.001, 'session.idleMinutes': 0.001, 'session.waitHours': 0 };
 const REQUIRED = ['jira.readyLabel', 'jira.accountField', 'git.branch', 'slack.prefix', 'slack.taskChannel', 'slack.featureChannel', 'agent.taskCommand'];
 
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

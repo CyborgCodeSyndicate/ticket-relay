@@ -219,6 +219,12 @@
             "null"
           ],
           "default": null
+        },
+        "waitHours": {
+          "description": "Only for claude-cloud: how long the run goes on reading the channel after the agent paused, so that a message wakes it within seconds. It keeps a runner busy, which costs nothing in a public repository or on your own machine.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0
         }
       }
     },

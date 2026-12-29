@@ -17,7 +17,7 @@ Jira, Slack and GitHub, on GitHub-hosted runners, with Claude Code. No release i
 | Not proven | Why it matters |
 | --- | --- |
 | A permission answered with yes in a real Slack | the request was only left open there, until the session paused |
-| `tend` on its schedule | GitHub had not run it by itself in the first 90 minutes; started by hand it works |
+| `tend` on its schedule | works, but GitHub runs it far too rarely: once in the first ten hours instead of every 15 minutes. So paused sessions wake late, unless `session.waitHours` keeps the run listening |
 | The real services with Codex, or on a runner of your own | only imitations so far |
 | Codex access tokens, API keys | only a login on a machine was tried |
 | A permission request that waits for hours | thirty minutes were tried; the limit is set to a week |

@@ -46,6 +46,7 @@ and write to it there. The bridge still runs as a job, but only between Slack an
   holds only the timestamps of the messages, never their text, because a repository can be public.
 - Permissions are not asked in Slack. The session runs in Claude's auto mode, and asks in the app when it must.
 - `@ai stop` cannot reach it; stop it in the app. After a pause, a message starts a new session that reads the channel.
+  With `session.waitHours` the run goes on listening after the pause, so that takes seconds instead of a run of `tend`.
 - One task has one repository, so a feature whose tickets are in several repositories needs another agent.
 
 **Codex cloud** is not supported, and neither is the usual way of asking for permissions on Anthropic's machines.
@@ -94,7 +95,7 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 
 1. `doctor` on your setup, on the session's machine too.
 2. A permission request that is answered after ten minutes.
-3. `tend` on its schedule; the move to a new run after `session.maxHours` (set it to 0.1).
+3. The move to a new run after `session.maxHours` (set it to 0.1).
 4. A Codex access token, and API keys.
 5. `claude-cloud` after a pause, and when a run hands over to the next. From the label to the closing summary it
    worked with the real Claude app.

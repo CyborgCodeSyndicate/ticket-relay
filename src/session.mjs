@@ -88,6 +88,7 @@ export async function runSession(context, request) {
   let doneAsked = issue.state.done === true;
   let closing = false; // the last turn, after the outcome is known
   let over = false;
+  let asleep = 0;      // since when an agent elsewhere rests, while this bridge goes on listening
   let ready = false; // the channel was read once, so silence means something
   let wake = () => {};
   /** What the agent gets next: a command of a person, or a step of ours. @type {{step: string, text: string, from?: string, ts?: string}[]} */
@@ -220,6 +221,26 @@ export async function runSession(context, request) {
     }
   }
 
+  /** Wait for the last words of an agent elsewhere. */
+  async function farewell() {
+    const until = Date.now() + timing.closing * 1000;
+    while (true) {
+      await listen().catch((error) => log.warn(error.message));
+      if (goodbye || Date.now() > until) break;
+      await sleep(config.slack.pollSeconds * 1000);
+    }
+    goodbye = false;
+  }
+
+  async function fallAsleep() {
+    if (asleep) return;
+    if (agent?.url) { await agent.turn(brief.leavePrompt(true)); await farewell(); }
+    agent = null;
+    asleep = Date.now();
+    await save({ asleep, agentSession: null });
+    await post('**Paused.** Nobody wrote for a while. Write `' + prefix + ' <message>` and a new session goes on from here.');
+  }
+
   /** Push the branch. When others were faster, the agent sorts it out, once. */
   let asked = false;
   async function publish() {
@@ -305,7 +326,11 @@ export async function runSession(context, request) {
     if (outcome) return;
     const age = Date.now() - startedAt - host.maxHours * 3_600_000;
     if (age > 0 && (!turnStarted || waitingForPeople() || age > timing.grace * 1000)) finish('relaunching', 'The session moves to a new machine.');
-    if (ready && Date.now() - lastActive > host.idleMinutes * 60_000 && (!turnStarted || waitingForPeople())) finish('parked', 'Nobody answered, so the session pauses.');
+    if (ready && Date.now() - lastActive > host.idleMinutes * 60_000 && (!turnStarted || waitingForPeople())) {
+      const wait = provider.elsewhere ? config.session.waitHours * 3_600_000 : 0;
+      if (Date.now() - (asleep || Date.now()) >= wait) finish('parked', 'Nobody answered, so the session pauses.');
+      else if (!asleep && !inbox.length) push({ step: 'sleep', text: '' });
+    }
   }
 
   /** Repeat until the session ends. One failure is logged and tried again; a lost lease ends it. */
@@ -337,7 +362,9 @@ export async function runSession(context, request) {
     let known = before?.agentSession && before.machine === host.machine() ? before.agentSession : null;
     // An agent elsewhere goes on without the bridge, until it is told to pause.
     if (provider.elsewhere) known = before?.status === 'parked' ? null : before?.agentSession || null;
-    if (before?.agentSession && !known) preamble = await takeOver();
+    if (provider.elsewhere && before?.status !== 'parked') asleep = before?.asleep ?? 0;
+    await save({ asleep });
+    if (!asleep && (before?.agentSession || before?.asleep) && !known) preamble = await takeOver();
     else {
       try { await open(known); } catch (error) {
         if (!(error instanceof SessionLost)) throw error;
@@ -363,6 +390,9 @@ export async function runSession(context, request) {
       if (!next) { await new Promise((resolve) => { wake = () => resolve(null); if (inbox.length > 0 || outcome) resolve(null); }); continue; }
       if (Date.now() - startedAt > host.maxHours * 3_600_000) { finish('relaunching', ''); break; }
       const batch = [/** @type {any} */ (inbox.shift())];
+      if (next.step === 'sleep') { await fallAsleep(); continue; }
+      if (asleep && next.step === 'done') { finish('ended', ''); break; }
+      if (asleep) { preamble = await takeOver(); asleep = 0; await save({ asleep }); }
       if (next.step === 'command') {
         // Everything people wrote until now goes into one turn, but a skill runs alone.
         while (inbox[0]?.step === 'command' && !brief.isSkill(next.text, skill) && !brief.isSkill(inbox[0].text, skill)) batch.push(inbox.shift());
@@ -375,15 +405,8 @@ export async function runSession(context, request) {
     // The disk goes away: what the agent knows is written down first.
     if (agent?.url) {
       if (outcome === 'parked' || (outcome === 'ended' && !doneAsked)) await agent.turn(brief.leavePrompt(outcome === 'parked'));
-      const until = Date.now() + timing.closing * 1000;
-      if (outcome === 'parked' || outcome === 'ended') {
-        while (true) {
-          await listen().catch((error) => log.warn(error.message));
-          if (goodbye || Date.now() > until) break;
-          await sleep(config.slack.pollSeconds * 1000);
-        }
-      }
-    } else if (host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
+      if (outcome === 'parked' || outcome === 'ended') await farewell();
+    } else if (!provider.elsewhere && host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
       closing = true;
       const timer = setTimeout(() => agent.interrupt(), timing.closing * 1000);
       const { busy } = lease.state;
@@ -414,7 +437,7 @@ export async function runSession(context, request) {
     await post('**Session ended.**' + (issue.state.done || doneAsked ? '' : ' For a new one, run the workflow with "restart".'));
     if (workspace && !(await remove({ git }, dir, workspace.clones).catch(() => false))) log.warn('Kept ' + dir + ': it holds work that is not pushed.');
   }
-  if (how === 'parked' && !failure) await post('**Paused.** Nobody wrote for a while. Write `' + prefix + ' <message>` to wake the session' + (host.actions ? '; that takes some minutes.' : ', and start it again on its machine.'));
+  if (how === 'parked' && !failure && !asleep) await post('**Paused.** Nobody wrote for a while. Write `' + prefix + ' <message>` to wake the session' + (host.actions ? '; that takes some minutes.' : ', and start it again on its machine.'));
   if (how === 'relaunching') {
     try {
       if (!host.actions) throw new Error('this machine cannot start the next one by itself');
