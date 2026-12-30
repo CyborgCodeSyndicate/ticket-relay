@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - id: plan
-        uses: CyborgCodeSyndicate/ticket-relay@6f9af86023584fc681ef534c823505354f7e8af2
+        uses: CyborgCodeSyndicate/ticket-relay@fb0b243735133e7374ef70e1df5fe2b29dce7795
         with:
           run: plan
           ticket: ${{ inputs.ticket }}
@@ -52,7 +52,7 @@ jobs:
         with: { sparse-checkout: .github, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
-      - uses: CyborgCodeSyndicate/ticket-relay@6f9af86023584fc681ef534c823505354f7e8af2
+      - uses: CyborgCodeSyndicate/ticket-relay@fb0b243735133e7374ef70e1df5fe2b29dce7795
         with:
           run: session
           session: ${{ toJSON(matrix.session) }}
