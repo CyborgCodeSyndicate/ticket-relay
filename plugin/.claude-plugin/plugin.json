@@ -1,0 +1,9 @@
+{
+  "name": "ticket-relay",
+  "version": "0.1.0",
+  "description": "For sessions that Ticket Relay starts remotely: how they work with Slack, and their name.",
+  "author": {
+    "name": "Ticket Relay"
+  },
+  "license": "Apache-2.0"
+}

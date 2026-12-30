@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "bin": { "ticket-relay": "bin/ticket-relay.mjs" },
-  "files": ["bin", "src", "schema", "templates", "docs", "session-rules.md", "action.yml"],
+  "files": ["bin", "src", "schema", "plugin", ".claude-plugin", "templates", "docs", "session-rules.md", "action.yml"],
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\"",
     "check": "node tests/check-files.mjs",

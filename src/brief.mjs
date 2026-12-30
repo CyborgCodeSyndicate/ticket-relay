@@ -9,7 +9,7 @@ export const loadRules = () => fs.readFileSync(new URL('../session-rules.md', im
 const safe = (text) => text.replace(/</g, '&lt;');
 
 /** What the work is; the same text starts a session and rebuilds a lost one. */
-export function describe({ issue, feature, kind, repositories, branch, tasks, allDone, elsewhere = false }) {
+export function describe({ issue, feature, kind, repositories, branch, tasks, elsewhere = false }) {
   const ticket = (t) => ['<ticket key="' + t.key + '" url="' + t.url + '">', safe(t.summary), '', safe(t.description).slice(0, 20_000), '</ticket>'].join('\n');
   return [
     'Work branch, already checked out: ' + branch,
@@ -18,26 +18,17 @@ export function describe({ issue, feature, kind, repositories, branch, tasks, al
     'From Jira, a description of the work:',
     ticket(issue),
     ...(kind === 'task' && feature.key !== issue.key ? ['', 'It belongs to this feature:', ticket(feature)] : []),
-    ...(tasks?.length ? ['', 'Its tickets' + (allDone ? ', all done: ' : ': ') + tasks.map((t) => t.key + ' ' + safe(t.summary)).join('; ')] : []),
+    ...(tasks?.length ? ['', 'Its tickets, all done: ' + tasks.map((t) => t.key + ' ' + safe(t.summary)).join('; ')] : []),
     ...(tasks ?? []).filter((t) => t.session?.summary).flatMap((t) => ['', '<ticket-summary key="' + t.key + '">', safe(t.session.summary), '</ticket-summary>']),
   ].join('\n');
 }
 
-/** For a feature whose tickets are still being worked on. */
-const OPENING = 'This session is for the whole feature below. Its tickets are worked on in sessions of their own, on the same branch. ' +
-  'Leave that work to them and change nothing by yourself. Read the feature, say in a few lines what it is about, then wait for commands. You will be told when every ticket is done.';
-
-const firstCommand = (work, config, skill) => work.kind === 'feature' && !work.allDone ? OPENING :
+const firstCommand = (work, config, skill) =>
   fill(work.kind === 'task' ? config.agent.taskCommand : config.agent.featureCommand, {
     feature: work.feature, task: work.kind === 'task' ? work.issue : undefined, repository: work.repositories[0], skill,
   });
 
 export const firstPrompt = (work, config, skill) => firstCommand(work, config, skill) + '\n\n' + describe(work);
-
-/** For a feature's session that has waited for this. What goes to an agent elsewhere can be public, so it holds nothing from Jira. */
-export const ticketsDonePrompt = (work, config, skill) => work.elsewhere
-  ? firstCommand(work, config, skill) + '\n\nTicket Relay posted the closing summary of each ticket in the Slack channel of this session. Read them there first, and fetch the branch again.'
-  : firstPrompt(work, config, skill);
 
 export const resumePrompt = () =>
   'The machine stopped while you were working, and this session goes on now. Look at the state of the repository, then continue. ' +

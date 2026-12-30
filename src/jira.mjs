@@ -5,7 +5,7 @@ import { plain } from './config.mjs';
 import { request } from './http.mjs';
 import { roundOf } from './state.mjs';
 
-/** Written by `plan` only: { v, round, channel, done, ticketsDone, notice, marked, branch }. */
+/** Written by `plan` only: { v, round, channel, done, notice, marked, branch }. */
 export const TICKET = 'ticket-relay';
 /** Written by the session that holds the lease only; see state.mjs. */
 export const SESSION = 'ticket-relay-session';

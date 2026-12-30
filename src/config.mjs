@@ -26,9 +26,9 @@ export const DEFAULTS = {
   agent: {
     provider: 'claude',
     cloudTask: '',
+    cloudPlugin: false,
     approvals: 'ask',
     taskCommand: 'Read the ticket below, look at the code, propose a short plan and wait for approval before you change anything.',
-    featureStart: 'after-tickets',
     featureCommand: 'Every ticket of the feature below is done. Check that the work fits together across its repositories, say what you found, then wait.',
     allow: [],
     args: { claude: [], codex: [] },
@@ -47,7 +47,6 @@ const CHOICES = {
   'slack.commands': ['members', 'owner'],
   'agent.provider': PROVIDERS,
   'agent.approvals': ['ask', 'never'],
-  'agent.featureStart': ['after-tickets', 'with-tickets'],
   'accounts.mode': ['personal', 'shared', 'machine'],
 };
 const TEMPLATES = {

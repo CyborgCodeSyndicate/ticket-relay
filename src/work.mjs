@@ -57,7 +57,7 @@ export async function loadWork({ jira, config, host, issue, kind }) {
   if (new Set(folders).size < folders.length) throw new Refusal('Two repositories of ' + issue.key + ' have the same name.');
   // Kept from the first time: a feature that gets another title keeps its branch.
   const kept = /^\w[\w./-]*$/.test(feature.state.branch ?? '') ? feature.state.branch : null;
-  return { issue, feature, kind, tasks, allDone: tasks.every((task) => isDone(task, config)), repositories, branch: kept ?? fill(config.git.branch, { feature }).replace(/[-/]+$/, '') };
+  return { issue, feature, kind, tasks, repositories, branch: kept ?? fill(config.git.branch, { feature }).replace(/[-/]+$/, '') };
 }
 
 export async function children(jira, key) {

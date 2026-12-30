@@ -129,6 +129,17 @@ Claude app while the Slack channel goes on working. Each person sets it up once:
 3. Save the trigger's token as the secret `CLAUDE_CLOUD_<PERSON>`.
 4. Put its Fire URL into the configuration: `"people": { "Ana Petrova": { "provider": "claude-cloud", "cloudTask": "https://…/fire" } }`.
 
+For a short first message and sessions named after their ticket, use the plugin in this repository. It is meant for
+these remote sessions only, so do not add it to your account:
+
+1. Create a cloud environment with this setup script, and choose that environment in the scheduled task:
+
+   ```sh
+   claude plugin marketplace add CyborgCodeSyndicate/ticket-relay && claude plugin install ticket-relay@ticket-relay || true
+   ```
+
+2. Set `"cloudPlugin": true` under `agent` in the configuration.
+
 What is different then: [How it works](docs/HOW-IT-WORKS.md#sessions-in-the-claude-app).
 
 ## Configuration

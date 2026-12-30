@@ -27,8 +27,8 @@ export async function plan(context, { key, restart = false }) {
     // A story that is done may be the last one of an epic.
     const next = isDone(issue, config) && !restart ? await finishParent(context, issue) : [];
     if (next.length > 0 && !issue.session) return next;
-    if (restart) return request(context, issue, 'feature', issue.session ? 'again' : 'fresh');
-    if (!issue.session) return nothing(key + ' is a feature; its session starts ' + (config.agent.featureStart === 'with-tickets' ? 'with its first ticket.' : 'when all its tickets are done.'));
+    if (!issue.session) return nothing(key + ' is a feature; its session starts when all its tickets are done.');
+    if (restart) return request(context, issue, 'feature', 'again');
     if (isOpen(issue.session) && isDone(issue, config) && !issue.state.done) await save(context, issue, { done: true });
     if (isOpen(issue.session) && !live) return [...await request(context, issue, 'feature', 'resume'), ...next];
     if (next.length > 0) return next;
@@ -65,11 +65,7 @@ async function finishParent(context, issue) {
     const feature = await jira.ticket(issue.parent);
     const open = (await children(jira, feature.key)).filter((task) => !isDone(task, config));
     if (!feature.state.channel) log.notice('Ticket Relay did not work on ' + feature.key + '.');
-    else if (open.length === 0 && isOpen(feature.session) && !feature.state.ticketsDone) {
-      // Its session has waited for this. A running one reads it at its next sign of life.
-      await save(context, feature, { ticketsDone: true });
-      if (!isLive(feature.session, context.host.timing)) return request(context, feature, 'feature', 'resume').catch((error) => { log.warn(feature.key + ': ' + error.message); return []; });
-    } else if (feature.session) log.notice(feature.key + ' already has its session.');
+    else if (feature.session) log.notice(feature.key + ' already has its session.');
     else if (open.length > 0) log.notice('Still open in ' + feature.key + ': ' + open.map((task) => task.key).join(', '));
     else {
       // Its trouble must not keep the ticket's own session from its summary.
@@ -101,7 +97,6 @@ async function request(context, issue, kind, how) {
       await newRun(context, work.feature);
       if (work.feature.labels.includes(OPEN_LABEL)) await context.jira.label(work.feature.key, 'remove');
     }
-    if (kind === 'task' && mode === 'fresh' && work.feature.state.ticketsDone) await save(context, work.feature, { ticketsDone: false });
     const earlier = how === 'again' ? await newRun(context, issue) : null;
     if (work.feature.state.branch !== work.branch) await save(context, work.feature, { branch: work.branch });
     if (kind === 'task' && work.feature !== issue) await openChannel(context, work.feature, work.feature);
@@ -117,11 +112,7 @@ async function request(context, issue, kind, how) {
     const notice = mode === 'resume' ? '' : WAITING;
     const marked = mode === 'resume' ? issue.state.marked : markedAt(issue, context.config);
     if ((issue.state.notice ?? '') !== notice || issue.state.marked !== marked) await save(context, issue, { notice, marked });
-    if (kind === 'feature' && mode === 'fresh' && Boolean(issue.state.ticketsDone) !== work.allDone) await save(context, issue, { ticketsDone: work.allDone });
-    const withIt = kind === 'task' && mode === 'fresh' && work.feature !== issue && !work.feature.session
-      && context.config.agent.featureStart === 'with-tickets' && context.config.agent.featureCommand.trim();
-    const more = withIt ? await request(context, work.feature, 'feature', 'fresh').catch((error) => { context.log.warn(work.feature.key + ': ' + error.message); return []; }) : [];
-    return [{ key: issue.key, kind, mode, ...account, person: { id: account.person.id } }, ...more];
+    return [{ key: issue.key, kind, mode, ...account, person: { id: account.person.id } }];
   } catch (error) {
     if (error instanceof Refusal && issue.state.channel && issue.state.notice !== error.message) {
       await context.slack.post(issue.state.channel, '**Not started.** ' + error.message + ' Ticket Relay looks again when the ticket changes, or when you run its workflow.');

@@ -1,0 +1,16 @@
+{
+  "description": "Names a session after its ticket.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/name-session.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ticket-relay",
+  "description": "The plugin of Ticket Relay.",
+  "owner": {
+    "name": "Ticket Relay"
+  },
+  "plugins": [
+    {
+      "name": "ticket-relay",
+      "source": "./plugin",
+      "description": "For sessions that Ticket Relay starts remotely: how they work with Slack, and their name."
+    }
+  ]
+}

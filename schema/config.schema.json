@@ -132,6 +132,11 @@
           "type": "string",
           "default": ""
         },
+        "cloudPlugin": {
+          "description": "For claude-cloud: true when the cloud environment of the scheduled task installs the plugin of Ticket Relay. The working rules then come from its skill, not from a long first message, and sessions are named after their ticket.",
+          "type": "boolean",
+          "default": false
+        },
         "approvals": {
           "description": "\"ask\": risky commands ask in Slack. \"never\": everything is allowed; only for a throwaway machine.",
           "enum": [
@@ -145,13 +150,8 @@
           "type": "string",
           "default": "Read the ticket below, look at the code, propose a short plan and wait for approval before you change anything."
         },
-        "featureStart": {
-          "description": "When a feature gets its session: after its last ticket, or together with its first one. That one waits for commands in the feature's channel, and is told when every ticket is done.",
-          "enum": ["after-tickets", "with-tickets"],
-          "default": "after-tickets"
-        },
         "featureCommand": {
-          "description": "What a feature's session is told when every ticket is done. Empty: features get no session.",
+          "description": "First command of the session after a feature's last ticket. Empty: no such session.",
           "type": "string",
           "default": "Every ticket of the feature below is done. Check that the work fits together across its repositories, say what you found, then wait."
         },

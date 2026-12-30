@@ -22,7 +22,7 @@
  * @property {(request: {tool: string, detail: string}) => Promise<{allow: boolean, reason: string}>} onApproval
  * @property {(text: string) => Promise<string>} onQuestion
  * @property {string} [task]                 what starts a session on the vendor's machines
- * @property {{title: string, thread: () => Promise<string>, key: string, channel: string, prefix: string, branch: string, base: string, repositories: string[], home: string, silence: number}} place
+ * @property {{plugin: boolean, title: string, thread: () => Promise<string>, key: string, channel: string, prefix: string, branch: string, base: string, repositories: string[], home: string, silence: number}} place
  * @property {(reference: string, message: string) => Promise<void>} news   leaves a message for an agent that runs elsewhere
  *
  * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult

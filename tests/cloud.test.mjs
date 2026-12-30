@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
 import { organization } from './helpers.mjs';
 
@@ -10,7 +10,7 @@ const cloud = (t, more = {}) => organization(t, { provider: 'claude-cloud', host
 
 /** What the bridge left for the session, oldest first, read the way the session does it. */
 function news(org, fire) {
-  const reference = /^ref=(\S+)$/m.exec(fire.text)[1];
+  const reference = /^- news reference: (\S+)$/m.exec(fire.text)[1];
   const url = pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href;
   const [commit] = org.git(org.folder, 'ls-remote', url, reference).split('\t');
   return commit ? org.git(path.join(org.folder, 'git', 'acme', 'shop.git'), 'log', '--reverse', '--format=%B', commit).split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
@@ -26,10 +26,10 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.match(fire.text, /feature\/SHOP-1-checkout/);
     assert.match(fire.text, /Pay by card/);
     assert.match(fire.text, /background command \(run_in_background\) with a time limit of 7200000 ms/);
-    assert.match(fire.text, /"Relay: From the Claude app: " and their message, word for word/);
+    assert.match(fire.text, /"Relay: From the app: " and their message, word for word/);
     assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
     const thread = org.services.answer('SHOP-2', org.ana.id, 'Relay: *Plan*: a form.\nMilestone: the plan is ready');
-    assert.ok(fire.text.includes('thread_ts ' + thread));
+    assert.ok(fire.text.includes('Slack thread: ' + thread));
     await org.said('*Plan*: a form.');
     org.services.answer('SHOP-2', org.ana.id, 'I only chat here');
     org.services.answer('SHOP-2', org.ana.id, 'Relay: second');
@@ -60,11 +60,11 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     const org = await cloud(t);
     await org.workflow('SHOP-2');
     await org.said('session_1');
-    const script = /```sh\n([\s\S]+?)\n```/.exec(org.fires[0].text)[1]
+    const script = /```sh\n(#!\/bin\/sh[\s\S]+?)\n```/.exec(org.fires[0].text)[1]
       .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 7000/, '+ 2').replace('sleep 10', 'sleep 1');
     const clone = path.join(org.folder, 'elsewhere');
     org.git(org.folder, 'clone', '--quiet', '--depth=1', pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href, clone);
-    const wait = () => execFileSync('sh', ['-c', script], { cwd: clone, encoding: 'utf8' }).trim();
+    const wait = () => execFileSync('sh', ['-c', script, 'wait.sh', /^- news reference: (\S+)$/m.exec(org.fires[0].text)[1], '100'], { cwd: clone, encoding: 'utf8' }).trim();
     assert.equal(wait(), 'Nothing yet. Run it again.');
     const one = org.say('SHOP-2', org.ana.id, '@ai one');
     await org.until('one', () => news(org, org.fires[0]).length === 1);
@@ -73,6 +73,21 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     await org.until('two', () => news(org, org.fires[0]).length === 2);
     assert.deepEqual(JSON.parse(wait()), { messages: [two.ts] });
     assert.equal(wait(), 'Nothing yet. Run it again.');
+  });
+
+  test('with the plugin the first message only holds the values, and the hook reads the name of the session', async (t) => {
+    const org = await cloud(t, { config: { agent: { cloudTask: TASK, cloudPlugin: true } } });
+    org.task.summary = 'Pay "by" card – fast';
+    await org.workflow('SHOP-2');
+    await org.said('session_1');
+    const { text } = org.fires[0];
+    assert.match(text, /Load the skill `ticket-relay:remote-session`/);
+    assert.ok(!/How you work|#!\/bin\/sh/.test(text));
+    if (process.platform === 'win32') return;
+    const hook = (prompt) => execFileSync('sh', [fileURLToPath(new URL('../plugin/scripts/name-session.sh', import.meta.url))], { input: JSON.stringify({ session_id: 's', prompt, cwd: '/' }), encoding: 'utf8' });
+    const wrapped = 'Carry out "this"\n\n<payload>\n' + text.replace(/^/gm, '    ') + '\n</payload>';
+    assert.equal(JSON.parse(hook(wrapped)).hookSpecificOutput.sessionTitle, 'SHOP-2 Pay by card – fast');
+    assert.equal(hook('Hello'), '');
   });
 
   test('a new run keeps the session; after a pause a new one takes over', async (t) => {

@@ -124,7 +124,7 @@ export async function runSession(context, request) {
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
-      place: { title: key + ' ' + issue.summary, thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
+      place: { plugin: config.agent.cloudPlugin, title: key + ' ' + issue.summary, thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
       news: (reference, message) => leave({ git }, home(), reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
@@ -231,12 +231,8 @@ export async function runSession(context, request) {
     const until = Date.now() + timing.closing * 1000;
     while (!outcome && Date.now() < until && work.tasks.some((task) => isOpen(task.session))) {
       await sleep(config.slack.pollSeconds * 1000);
-      await refresh();
+      work = { ...work, tasks: (await loadWork({ ...context, issue, kind })).tasks };
     }
-  }
-  async function refresh() {
-    const { tasks, allDone, repositories } = await loadWork({ ...context, issue, kind });
-    work = { ...work, tasks, allDone, repositories: provider.elsewhere ? repositories : work.repositories };
   }
 
   /** Repeat in the channel what an agent elsewhere wrote in its thread, one reader at a time. */
@@ -361,10 +357,6 @@ export async function runSession(context, request) {
       if (outcome) return;
       const ticket = await jira.read(key, TICKET);
       if (roundOf(ticket) > round) { replaced = true; return finish('lost', 'A new run of the ticket started.'); }
-      if (kind === 'feature' && work && Boolean(ticket?.ticketsDone) !== Boolean(lease.state.told)) {
-        await save({ told: Boolean(ticket?.ticketsDone) });
-        if (ticket?.ticketsDone) push({ step: 'tickets', text: '' });
-      }
       if (!doneAsked && ticket?.done) { doneAsked = true; push({ step: 'done', text: brief.donePrompt(provider.elsewhere) }); }
     }
     if (outcome) return;
@@ -399,7 +391,7 @@ export async function runSession(context, request) {
     every(Math.min(1000, timing.beat * 250), beat);
     work = { ...(await loadWork({ ...context, issue, kind })), elsewhere: provider.elsewhere };
     summary = before?.summary ?? '';
-    await save({ summary, told: before ? before.told : work.allDone, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
+    await save({ summary, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
     workspace = await prepare({ git, server: host.server, dir, repositories: work.repositories, branch: work.branch, base: config.git.base,
       // Commits in a public repository carry no email of a person.
       person: host.isPublic() ? { ...person, email: null } : person });
@@ -428,7 +420,7 @@ export async function runSession(context, request) {
       seen = ts ?? String(startedAt / 1000);
       await save({ cursor: position() });
       if (work.feature.key !== key && work.feature.state.channel) await post('**' + key + ' · ' + issue.summary + '**: started' + (person.name ? ', run by ' + person.name : '') + '. [Its channel](https://slack.com/app_redirect?channel=' + channel + ').', work.feature.state.channel);
-      if (kind === 'feature' && work.allDone) await waitForSummaries();
+      if (kind === 'feature') await waitForSummaries();
       push({ step: 'first', text: brief.firstPrompt(work, commands, skill) });
     } else {
       if (before.status !== 'relaunching') await post('Back again' + (before.status === 'parked' ? '.' : ' after an interruption.'));
@@ -450,12 +442,6 @@ export async function runSession(context, request) {
         while (inbox[0]?.step === 'command' && !brief.isSkill(next.text, skill) && !brief.isSkill(inbox[0].text, skill)) batch.push(inbox.shift());
         await turn(brief.commandsPrompt(batch, skill), batch);
         continue;
-      }
-      if (next.step === 'tickets') {
-        await refresh();
-        await waitForSummaries();
-        if (!work.allDone) continue; // one was opened again
-        next.text = brief.ticketsDonePrompt(work, commands, skill);
       }
       const { status: how, text: said } = await turn(next.text);
       if (next.step === 'done' && how === 'completed' && said) await remember(said);

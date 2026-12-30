@@ -40,7 +40,11 @@ and write to it there. The bridge still runs as a job, but only between Slack an
 - It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
 - The session writes its answers into one thread, through its Slack connector and so in its person's name. The bot
   repeats them in the channel. So the session needs no Slack token of its own.
-- It is told to name itself after its ticket. The API cannot set a name, so it depends on the tools the session has.
+- The first message holds the working rules and the values of the ticket. With the plugin (`agent.cloudPlugin`) it holds
+  only the values: the rules are its skill `remote-session`, in `plugin/`, which is also where the long message comes from.
+- The API cannot set a session's name. A hook of the plugin does it, from the first message.
+- Codex can install the same plugin, but it does not run the hook before somebody trusts it there. No agent of Ticket
+  Relay starts Codex in the cloud yet, and on a runner the bridge gives the rules, so nothing needs it for Codex today.
 - The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
   needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
 - Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
@@ -111,6 +115,7 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 7. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
    each repository.
+8. The plugin in a cloud session, and a second run of a ticket with its own session and channel.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
 eight busy sessions at once, or some twenty-five quiet ones; more need a higher `slack.pollSeconds`. An app
