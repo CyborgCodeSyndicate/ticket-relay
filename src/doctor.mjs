@@ -79,7 +79,8 @@ export async function doctor(env, { key, agent = true } = {}) {
     for (const name of used) {
       await check('Agent', () => {
         const found = providers[name].version(agentEnv(env, { kind: 'machine', env: {} }));
-        return found + (!TESTED[name] || found.includes(TESTED[name]) ? '' : ' (tested with ' + TESTED[name] + ')');
+        const tested = TESTED[providers[name].argsOf ?? name];
+        return name + ', ' + found + (!tested || found.includes(tested) ? '' : ' (tested with ' + tested + ')');
       });
     }
   }

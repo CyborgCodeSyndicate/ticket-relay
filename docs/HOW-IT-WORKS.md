@@ -65,7 +65,8 @@ and write to it there. The bridge still runs as a job, but only between Slack an
 - Codex cloud tasks can be continued from the command line only through an undocumented preview, which stops
   with an error whenever a permission or an answer is needed.
 
-With the other agents a session does not appear in the vendor's app. Slack is where you see it.
+`claude-app` runs on your own machine and shows in the app too: see [own machine](OWN-MACHINE.md). With the other
+agents a session does not appear in the vendor's app. Slack is where you see it.
 
 ## State
 
@@ -113,10 +114,12 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 5. `claude-cloud` when a run hands over to the next. From the label to the closing summary, and waking after a
    pause with `session.waitHours`, it worked with the real Claude app, and so did an epic: its session started
    when its last ticket was done, and took commands from the epic's channel.
-6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
-7. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
+6. `claude-app`: only the way it starts was tried with the real Claude app, by hand on Windows: the app showed the
+   given name. Everything else ran with an imitation of Claude Code in a real tmux: see [own machine](OWN-MACHINE.md#not-proven-yet).
+7. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
+8. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
    each repository.
-8. A second run of the same ticket, and a feature in several repositories, in the Claude app. The plugin, answers that
+9. A second run of the same ticket, and a feature in several repositories, in the Claude app. The plugin, answers that
    travel through a branch, and a feature's session that starts by itself worked there.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for

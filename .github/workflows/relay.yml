@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - id: plan
-        uses: CyborgCodeSyndicate/ticket-relay@6f9af86023584fc681ef534c823505354f7e8af2
+        uses: CyborgCodeSyndicate/ticket-relay@fb0b243735133e7374ef70e1df5fe2b29dce7795
         with:
           run: plan
           ticket: ${{ inputs.ticket }}
@@ -43,15 +43,16 @@ jobs:
       fail-fast: false
       matrix: { session: "${{ fromJSON(needs.plan.outputs.sessions) }}" }
     name: session ${{ matrix.session.key }}
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # `claude-app` runs only where its owner is signed in, on a runner with their label.
+    runs-on: ${{ matrix.session.runner && fromJSON(format('["self-hosted", "{0}"]', matrix.session.runner)) || fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ matrix.session.runner && 1410 || inputs.timeout-minutes }}
     permissions: { contents: write, actions: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { sparse-checkout: .github, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
-      - uses: CyborgCodeSyndicate/ticket-relay@6f9af86023584fc681ef534c823505354f7e8af2
+      - uses: CyborgCodeSyndicate/ticket-relay@fb0b243735133e7374ef70e1df5fe2b29dce7795
         with:
           run: session
           session: ${{ toJSON(matrix.session) }}

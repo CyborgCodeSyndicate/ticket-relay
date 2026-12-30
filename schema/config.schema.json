@@ -119,11 +119,12 @@
       "additionalProperties": false,
       "properties": {
         "provider": {
-          "description": "The agent when neither a label (ai:claude, ai:codex, ai:claude-cloud) nor \"people\" says otherwise. \"claude-cloud\" runs in the Claude app, on Anthropic's machines.",
+          "description": "The agent when neither a label (ai:claude, ai:codex, ai:claude-cloud, ai:claude-app) nor \"people\" says otherwise. \"claude-cloud\" runs in the Claude app, on Anthropic's machines. \"claude-app\" runs on your own machine and can be opened in the Claude app.",
           "enum": [
             "claude",
             "codex",
-            "claude-cloud"
+            "claude-cloud",
+            "claude-app"
           ],
           "default": "claude"
         },
@@ -255,7 +256,8 @@
             "enum": [
               "claude",
               "codex",
-              "claude-cloud"
+              "claude-cloud",
+              "claude-app"
             ]
           },
           "cloudTask": {

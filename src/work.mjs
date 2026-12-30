@@ -1,7 +1,7 @@
 // @ts-check
 /** What a ticket means here: its feature, repositories, branch, channel and account. */
 
-import { fill, PROVIDERS, slug } from './config.mjs';
+import { fill, OWN_LOGIN, PROVIDERS, slug } from './config.mjs';
 import { fieldText, toPerson } from './jira.mjs';
 import { roundOf } from './state.mjs';
 
@@ -81,12 +81,15 @@ export async function chooseAccount({ config, issue }) {
   return { provider, person: { name: person.name, email: person.email, id: person.id }, secret: secretName(mode, provider, person) };
 }
 
+/** The label of the runners that have this person's login. */
+export const runnerLabel = (provider, person) => (OWN_LOGIN.includes(provider) ? 'ticket-relay-' + person.id.toLowerCase().replaceAll('_', '-') : null);
+
 /** Always worked out, never read from Jira: whoever can edit a ticket must not be able to name just any secret. */
 export function secretName(mode, provider, person) {
-  if (!PROVIDERS.includes(provider) || (mode === 'personal' && !/^[A-Z0-9_]+$/.test(person?.id ?? ''))) {
+  if (!PROVIDERS.includes(provider) || ((mode === 'personal' || OWN_LOGIN.includes(provider)) && !/^[A-Z0-9_]+$/.test(person?.id ?? ''))) {
     throw new Refusal('The account of this session is not known any more. Run the workflow with "restart".');
   }
-  return mode === 'machine' ? '' : provider.toUpperCase().replace('-', '_') + '_' + (mode === 'shared' ? 'SHARED' : person.id);
+  return mode === 'machine' || OWN_LOGIN.includes(provider) ? '' : provider.toUpperCase().replace('-', '_') + '_' + (mode === 'shared' ? 'SHARED' : person.id);
 }
 
 /** Create the channel of the ticket's present run, and invite whoever joined the ticket since. Returns its id. */

@@ -23,6 +23,9 @@
  * @property {(text: string) => Promise<string>} onQuestion
  * @property {string} [task]                 what starts a session on the vendor's machines
  * @property {{plugin: boolean, title: string, key: string, branch: string, base: string, repositories: string[], home: string, silence: number}} place
+ * @property {(url: string) => void} [onLink]    people can open the session here
+ * @property {(text: string) => void} [onHeard]  somebody wrote to the agent, not through the bridge
+ * @property {(text: string) => void} [onSaid]   the agent's answer to that
  * @property {(reference: string, message: string) => Promise<void>} news   leaves a message for an agent that runs elsewhere
  *
  * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult
@@ -39,6 +42,10 @@
  * @typedef {Object} Provider
  * @property {string} id
  * @property {boolean} [elsewhere]          its sessions run on the vendor's machines, not beside the bridge
+ * @property {boolean} [app]                it runs beside the bridge, and people can write to it in the vendor's app too
+ * @property {boolean} [login]              it always uses the login of the machine's user, who is one person
+ * @property {string} [argsOf]              takes the extra arguments of this agent
+ * @property {(env: NodeJS.ProcessEnv, person: {name: string, id: string}, home: string) => string|null} [checkLogin]  throws, or gives a warning
  * @property {string} skillPrefix           "/deploy" or "$deploy"
  * @property {(secret: string) => Credential} credential   throws with a message for people
  * @property {(env: NodeJS.ProcessEnv) => string} version  throws when the CLI is missing
@@ -46,11 +53,12 @@
  */
 
 import { claude } from './claude.mjs';
+import { claudeApp } from './claude-app.mjs';
 import { claudeCloud } from './claude-cloud.mjs';
 import { codex } from './codex.mjs';
 
 /** @type {Record<string, Provider>} */
-export const providers = { claude, codex, 'claude-cloud': claudeCloud };
+export const providers = { claude, codex, 'claude-cloud': claudeCloud, 'claude-app': claudeApp };
 
 const PASSED = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ', 'TERM', 'TMPDIR', 'TEMP', 'TMP',
@@ -74,7 +82,7 @@ export function agentEnv(base, credential, allowed = []) {
 
 /** @returns {Credential} */
 export function resolveCredential(provider, mode, secret, secretName) {
-  if (mode === 'machine') return { kind: 'machine', env: {} };
+  if (mode === 'machine' || provider.login) return { kind: 'machine', env: {} };
   const value = (secret ?? '').trim();
   if (!value) throw new Error('There is no GitHub secret `' + secretName + '`. Add it, or change who runs this ticket.');
   if (value.startsWith('{')) {
