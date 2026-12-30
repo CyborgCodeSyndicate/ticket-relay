@@ -22,16 +22,17 @@
  * @property {(request: {tool: string, detail: string}) => Promise<{allow: boolean, reason: string}>} onApproval
  * @property {(text: string) => Promise<string>} onQuestion
  * @property {string} [task]                 what starts a session on the vendor's machines
- * @property {{plugin: boolean, title: string, thread: () => Promise<string>, key: string, channel: string, prefix: string, branch: string, base: string, repositories: string[], home: string, silence: number}} place
+ * @property {{plugin: boolean, title: string, key: string, branch: string, base: string, repositories: string[], home: string, silence: number}} place
  * @property {(reference: string, message: string) => Promise<void>} news   leaves a message for an agent that runs elsewhere
  *
  * @typedef {{status: 'completed'|'failed'|'interrupted', text: string}} TurnResult
  *
  * @typedef {Object} AgentSession
  * @property {string} id                                   known before the first turn
- * @property {string} [url]                                it runs elsewhere, and people can open it here; it answers in the Slack thread `thread`, not in the turn's result
- * @property {string} [thread]
- * @property {(text: string, messages?: string[]) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists; `messages` are the timestamps the text is made of
+ * @property {string} [url]                                it runs elsewhere, and people can open it here; its answers come later, not as the turn's result
+ * @property {string} [answers]                            the branches it answers on start with this
+ * @property {(message: string) => {last: boolean, text: string}|null} [read]  what such an answer says; null when it is not from this session
+ * @property {(text: string) => Promise<TurnResult>} turn  throws SessionLost when the session no longer exists
  * @property {() => void} interrupt
  * @property {() => Promise<void>} close
  *

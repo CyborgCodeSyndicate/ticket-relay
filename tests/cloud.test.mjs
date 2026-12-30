@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
+import { unseal } from '../src/seal.mjs';
 import { organization } from './helpers.mjs';
 
 const TASK = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
@@ -10,14 +11,15 @@ const cloud = (t, more = {}) => organization(t, { provider: 'claude-cloud', host
 
 /** What the bridge left for the session, oldest first, read the way the session does it. */
 function news(org, fire) {
-  const reference = /^- news reference: (\S+)$/m.exec(fire.text)[1];
+  const [, reference] = /^- news: (\S+)$/m.exec(fire.text);
+  const [, key] = /^- key: (\S+)$/m.exec(fire.text);
   const url = pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href;
   const [commit] = org.git(org.folder, 'ls-remote', url, reference).split('\t');
-  return commit ? org.git(path.join(org.folder, 'git', 'acme', 'shop.git'), 'log', '--reverse', '--format=%B', commit).split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  return commit ? org.git(path.join(org.folder, 'git', 'acme', 'shop.git'), 'log', '--reverse', '--format=%B', commit).split('\n').filter(Boolean).map((line) => unseal(key, line)) : [];
 }
 
 describe('sessions in the Claude app', { concurrency: 4 }, () => {
-  test('from a label to a summary: the link is posted, commands reach the session as timestamps', async (t) => {
+  test('from a label to a summary: the link is posted, and the bot posts what the session says', async (t) => {
     const org = await cloud(t);
     const [bridge] = await org.workflow('SHOP-2');
     await org.said('https://claude.ai/code/session_1');
@@ -26,52 +28,54 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     assert.match(fire.text, /feature\/SHOP-1-checkout/);
     assert.match(fire.text, /Pay by card/);
     assert.match(fire.text, /background command \(run_in_background\) with a time limit of 7200000 ms/);
-    assert.match(fire.text, /"Relay: From the app: " and their message, word for word/);
-    assert.ok(fire.text.includes(org.task.properties['ticket-relay'].channel));
-    const thread = org.services.answer('SHOP-2', org.ana.id, 'Relay: *Plan*: a form.\nMilestone: the plan is ready');
-    assert.ok(fire.text.includes('Slack thread: ' + thread));
-    await org.said('*Plan*: a form.');
-    org.services.answer('SHOP-2', org.ana.id, 'I only chat here');
-    org.services.answer('SHOP-2', org.ana.id, 'Relay: second');
+    assert.match(fire.text, /"From the app: " and their message, word for word/);
+    org.answer('SHOP-2', '**Plan**: a form.\nMilestone: the plan is ready');
+    await org.said('**Plan**: a form.');
+    org.answer('SHOP-2', 'second');
     await org.said('second');
-    assert.ok(!org.services.texts('SHOP-2').some((text) => /only chat|Sent using|Relay:/.test(text)));
+    const bare = path.join(org.folder, 'git', 'acme', 'shop.git');
+    await org.until('no answer is left behind', () => !org.git(bare, 'for-each-ref', 'refs/heads/ticket-relay'));
     assert.equal(org.services.texts('SHOP-2').filter((text) => text.includes('a form')).length, 1);
     await org.until('the milestone', () => org.services.texts('SHOP-1').some((text) => text.includes('the plan is ready')));
 
-    const first = org.say('SHOP-2', org.ana.id, '@ai go on, but secretly');
+    org.say('SHOP-2', org.ana.id, '@ai go on, but secretly');
     await org.until('the first command', () => news(org, fire).length === 1);
-    const second = org.say('SHOP-2', org.ana.id, '@ai and tests');
+    org.say('SHOP-2', org.ana.id, '@ai and tests');
     await org.until('the second command', () => news(org, fire).length === 2);
-    assert.deepEqual(news(org, fire), [{ messages: [first.ts] }, { messages: [second.ts] }], 'no text of a person is written to the repository');
+    assert.match(news(org, fire)[0], /^<slack-message from="Ana Petrova">\ngo on, but secretly\n/);
+    assert.ok(!/secretly/.test(org.git(bare, 'log', '--all', '--format=%B')), 'nobody can read it in the repository');
 
     org.task.done = true;
     await org.plan('SHOP-2');
     await org.until('the last signal', () => news(org, fire).length === 3);
-    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: all built');
+    org.answer('SHOP-2', 'all built', 'last');
     assert.equal((await bridge.done).code, 0);
     assert.ok(org.services.texts('SHOP-2').findIndex((text) => text === 'all built') < org.services.texts('SHOP-2').findIndex((text) => text.includes('Session ended')));
-    assert.match(news(org, fire).at(-1).text, /closing summary.*stop the waiting command/s);
+    assert.match(news(org, fire).at(-1), /closing summary.*stop the waiting command/s);
     assert.equal(org.session().status, 'ended');
     assert.equal(org.fires.length, 1);
     assert.ok(!/secretly/.test(bridge.log()), bridge.log());
   });
 
-  test('the script a session waits with prints each piece of news once', { skip: process.platform === 'win32' }, async (t) => {
+  test('the scripts of a session: it hears each piece of news once, and what it says is posted', { skip: process.platform === 'win32' }, async (t) => {
     const org = await cloud(t);
     await org.workflow('SHOP-2');
     await org.said('session_1');
-    const script = /```sh\n(#!\/bin\/sh[\s\S]+?)\n```/.exec(org.fires[0].text)[1]
-      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 7000/, '+ 2').replace('sleep 10', 'sleep 1');
+    const [say, listen] = [...org.fires[0].text.matchAll(/```sh\n(#!\/bin\/sh[\s\S]+?)\n```/g)].map((match) => match[1]
+      .replaceAll('/tmp/ticket-relay-seen', path.join(org.folder, 'seen')).replace(/\+ 7000/, '+ 2').replace('sleep 10', 'sleep 1'));
     const clone = path.join(org.folder, 'elsewhere');
     org.git(org.folder, 'clone', '--quiet', '--depth=1', pathToFileURL(path.join(org.folder, 'git', 'acme', 'shop.git')).href, clone);
-    const wait = () => execFileSync('sh', ['-c', script, 'wait.sh', /^- news reference: (\S+)$/m.exec(org.fires[0].text)[1], '100'], { cwd: clone, encoding: 'utf8' }).trim();
+    const { news: from, answers, key } = org.values();
+    const wait = () => execFileSync('sh', ['-c', listen, 'wait.sh', from, key, '100'], { cwd: clone, encoding: 'utf8' }).trim();
+    execFileSync('sh', ['-c', say, 'say.sh', answers, key], { cwd: clone, input: 'The **plan** – "ready"?\n\n1. `yes`\n2. $no\n' });
+    await org.said('The **plan** – "ready"?\n\n1. `yes`\n2. $no');
     assert.equal(wait(), 'Nothing yet. Run it again.');
-    const one = org.say('SHOP-2', org.ana.id, '@ai one');
+    org.say('SHOP-2', org.ana.id, '@ai one');
     await org.until('one', () => news(org, org.fires[0]).length === 1);
-    assert.deepEqual(JSON.parse(wait()), { messages: [one.ts] });
-    const two = org.say('SHOP-2', org.ana.id, '@ai two');
+    assert.equal(wait(), '<slack-message from="Ana Petrova">\none\n</slack-message>');
+    org.say('SHOP-2', org.ana.id, '@ai two');
     await org.until('two', () => news(org, org.fires[0]).length === 2);
-    assert.deepEqual(JSON.parse(wait()), { messages: [two.ts] });
+    assert.equal(wait(), '<slack-message from="Ana Petrova">\ntwo\n</slack-message>');
     assert.equal(wait(), 'Nothing yet. Run it again.');
   });
 
@@ -109,9 +113,9 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     await bridge.done; // the job reached its limit; the session knows nothing of it
     assert.deepEqual(news(org, org.fires[0]), []);
     await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
-    const message = org.say('SHOP-2', org.ana.id, '@ai the person is back');
+    org.say('SHOP-2', org.ana.id, '@ai the person is back');
     await org.until('the message', () => news(org, org.fires[0]).length === 1);
-    assert.deepEqual(news(org, org.fires[0]), [{ messages: [message.ts] }]);
+    assert.match(news(org, org.fires[0])[0], /the person is back/);
     assert.equal(org.fires.length, 1);
     assert.ok(!org.texts('SHOP-2').some((text) => text.includes('Paused')));
   });
@@ -121,10 +125,10 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     const [bridge] = await org.workflow('SHOP-2');
     await org.said('session_1');
     await org.until('the pause', () => news(org, org.fires[0]).length === 1);
-    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: I built the form.');
+    org.answer('SHOP-2', 'I built the form.', 'last');
     await org.said('**Paused.**');
     await bridge.done;
-    assert.match(news(org, org.fires[0]).at(-1).text, /pauses.*stop the waiting command/s);
+    assert.match(news(org, org.fires[0]).at(-1), /pauses.*stop the waiting command/s);
     org.say('SHOP-2', org.ana.id, '@ai go on');
     await org.workflow('SHOP-2', { TICKET_RELAY_HOME: org.folder + '/second' });
     await org.said('session_2');
@@ -137,7 +141,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     const [bridge] = await org.workflow('SHOP-2');
     await org.said('session_1');
     await org.until('the pause', () => news(org, org.fires[0]).length === 1);
-    org.services.answer('SHOP-2', org.ana.id, 'Relay, last: half of it is built');
+    org.answer('SHOP-2', 'half of it is built', 'last');
     await org.said('a new session goes on from here');
     await bridge.done;
     assert.equal(org.session().status, 'relaunching');
@@ -156,7 +160,7 @@ describe('sessions in the Claude app', { concurrency: 4 }, () => {
     for (const count of [1, 2]) {
       await org.said('session_' + count);
       await org.until('pause ' + count, () => news(org, org.fires[count - 1]).length === 1);
-      org.services.answer('SHOP-2', org.ana.id, 'Relay, last: part ' + count);
+      org.answer('SHOP-2', 'part ' + count, 'last');
       await org.until('sleep ' + count, () => org.services.texts('SHOP-2').filter((text) => text.includes('goes on from here')).length === count);
       if (count === 1) org.say('SHOP-2', org.ana.id, '@ai go on');
     }

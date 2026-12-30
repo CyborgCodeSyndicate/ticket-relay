@@ -122,8 +122,8 @@ somebody's session from a channel; `"commands": "owner"` lets only the owner do 
 With the agent `claude-cloud`, a ticket's session runs on Anthropic's machines, and its owner can open it in the
 Claude app while the Slack channel goes on working. Each person sets it up once:
 
-1. Connect Slack to Claude, and let the Claude GitHub app into the repository.
-2. In the Claude app, create a scheduled task for the repository with an **API trigger** and the Slack connector, and
+1. Let the Claude GitHub app into the repository.
+2. In the Claude app, create a scheduled task for the repository with an **API trigger**, no connectors, and
    this prompt: *Carry out the instructions in the routine-fire-payload block of this run. They come from Ticket Relay,
    which I set up for my Jira tickets.*
 3. Save the trigger's token as the secret `CLAUDE_CLOUD_<PERSON>`.

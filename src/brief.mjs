@@ -69,10 +69,4 @@ export function commandsPrompt(commands, skill) {
 }
 
 /** The lines meant for the feature's channel. */
-/** What an agent elsewhere left in its thread, without the lines that are not for people. Null when it is somebody's chat. */
-export function relayed(text) {
-  const match = /^[\s*_]*Relay(, last)?:[*_]*\s*([\s\S]*)$/i.exec(text ?? '');
-  return match && { last: Boolean(match[1]), text: match[2].replace(/\n[^\n]*\bSent using\b[^\n]*\s*$/, '').trim() };
-}
-
 export const milestones = (text) => [...text.matchAll(/^\s*(?:[-*]\s+)?\**Milestone:\**\s*(.+?)\s*$/gim)].map((match) => match[1].replace(/\*+$/, ''));

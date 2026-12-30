@@ -105,6 +105,22 @@ export async function leave({ git }, /** @type {Clone} */ { mirror, url }, refer
   await git(['push', '--quiet', url, commit + ':' + reference], mirror, { online: true });
 }
 
+/** The messages an agent on another machine left on branches named `<prefix>-<seconds>`, oldest first. */
+export async function collect({ git }, /** @type {Clone} */ { mirror, url }, prefix) {
+  const found = [];
+  for (const line of (await git(['ls-remote', url, 'refs/heads/' + prefix + '-*'], mirror, { online: true })).split('\n').filter(Boolean)) {
+    const [commit, name] = line.split('\t');
+    const at = name.slice(('refs/heads/' + prefix + '-').length);
+    if (!/^\d+$/.test(at)) continue;
+    await git(['fetch', '--quiet', '--no-tags', url, name], mirror, { online: true });
+    found.push({ name, at, message: await git(['log', '-1', '--format=%B', commit], mirror) });
+  }
+  return found.sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+/** Take such a message away. */
+export const discard = ({ git }, /** @type {Clone} */ { mirror, url }, name) => git(['push', '--quiet', url, ':' + name], mirror, { online: true });
+
 /** A file as it is on the repository's default branch, or null. What the agent changed on its branch does not count. */
 export const published = ({ git }, /** @type {Clone} */ { mirror }, file) => git(['show', 'HEAD:' + file], mirror).catch(() => null);
 

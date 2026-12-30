@@ -18,7 +18,7 @@ import { SessionLost } from './providers/process.mjs';
 import { commandText } from './slack.mjs';
 import { acquire, isOpen, LeaseLost, roundOf } from './state.mjs';
 import { chooseAccount, loadWork } from './work.mjs';
-import { gitRunner, leave, prepare, published, remove, rescue, sync } from './workspace.mjs';
+import { collect, discard, gitRunner, leave, prepare, published, remove, rescue, sync } from './workspace.mjs';
 
 /** So much of a summary fits on a ticket. */
 const SUMMARY = 6000;
@@ -124,7 +124,7 @@ export async function runSession(context, request) {
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
-      place: { plugin: config.agent.cloudPlugin, title: key + ' ' + issue.summary, thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
+      place: { plugin: config.agent.cloudPlugin, title: key + ' ' + issue.summary, key, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
       news: (reference, message) => leave({ git }, home(), reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
@@ -178,7 +178,7 @@ export async function runSession(context, request) {
         preamble = '';
         // A skill runs only when nothing stands before it.
         if (first && brief.isSkill(what, skill)) await agent.turn(first + 'Read this now. The next message says what to do.');
-        return agent.turn(first && !brief.isSkill(what, skill) ? first + what : what, batch);
+        return agent.turn(first && !brief.isSkill(what, skill) ? first + what : what);
       };
       try {
         result = await say(text);
@@ -221,9 +221,7 @@ export async function runSession(context, request) {
   /** The ticket is done: its summary goes to the people of the feature. */
   async function handIn() {
     if (!summary || kind !== 'task' || work.feature.key === key || !work.feature.state.channel) return;
-    const title = key + ' · ' + issue.summary;
-    if (provider.elsewhere) await slack.repeat(work.feature.state.channel, '*' + title + '*: done\n' + summary).catch((error) => log.warn(error.message));
-    else await post('**' + title + '**: done\n' + summary, work.feature.state.channel);
+    await post('**' + key + ' · ' + issue.summary + '**: done\n' + summary, work.feature.state.channel);
   }
 
   /** The last ticket is often still writing its summary when the feature's session starts. */
@@ -235,23 +233,23 @@ export async function runSession(context, request) {
     }
   }
 
-  /** Repeat in the channel what an agent elsewhere wrote in its thread, one reader at a time. */
+  /** Post what an agent elsewhere left for people, one reader at a time. */
   let heard = before?.heard ?? '0';
   let goodbye = false;
   let listening = Promise.resolve();
   const listen = () => (listening = listening.catch(() => {}).then(hear));
   async function hear() {
-    for (const message of agent?.thread ? await slack.replies(channel, agent.thread, heard) : []) {
-      const answer = message.user && brief.relayed(message.text);
-      if (answer && !(await slack.refusal(message.user, { owner: null }))) {
-        await slack.repeat(channel, answer.text);
+    for (const { name, at, message } of agent?.answers && agent.id ? await collect({ git }, home(), agent.answers) : []) {
+      const answer = at > heard ? agent.read(message) : null;
+      if (answer) {
+        await post(answer.text);
         await announce(answer.text);
         goodbye ||= answer.last;
         if (answer.last) await remember(answer.text);
         lastActive = Date.now();
       }
-      heard = message.ts;
-      await save({ heard });
+      if (at > heard) await save({ heard: (heard = at) });
+      await discard({ git }, home(), name);
     }
   }
 

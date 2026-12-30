@@ -38,8 +38,10 @@ With the agent `claude-cloud` the session runs on Anthropic's machines, and peop
 and write to it there. The bridge still runs as a job, but only between Slack and the session:
 
 - It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
-- The session writes its answers into one thread, through its Slack connector and so in its person's name. The bot
-  repeats them in the channel. So the session needs no Slack token of its own.
+- Messages travel through the repository, sealed with a key that only the bridge and the session know, because a
+  repository can be public. What people command lies on a reference, `refs/ticket-relay/...`, which the session reads
+  every ten seconds. The session may push only branches, so each of its answers is a small branch `ticket-relay/...`;
+  the bridge posts it as the bot and deletes the branch within seconds. The session needs no Slack access.
 - The first message holds the working rules and the values of the ticket. With the plugin (`agent.cloudPlugin`) it holds
   only the values: the rules are its skill `remote-session`, in `plugin/`, which is also where the long message comes from.
 - The API cannot set a session's name. A hook of the plugin does it, from the first message.
@@ -47,8 +49,6 @@ and write to it there. The bridge still runs as a job, but only between Slack an
   Relay starts Codex in the cloud yet, and on a runner the bridge gives the rules, so nothing needs it for Codex today.
 - The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
   needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
-- Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
-  holds only the timestamps of the messages, never their text, because a repository can be public.
 - What its owner writes in the app is posted in Slack by the session, so that everybody can follow.
 - Until the pause a message goes to the same session, which gets only that message. Set `session.idleMinutes` to 1440 so
   that a person can answer a day later. While it waits, a script listens in the background, and
@@ -115,7 +115,7 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 7. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
    each repository.
-8. The plugin in a cloud session, and a second run of a ticket with its own session and channel.
+8. The plugin in a cloud session, answers that travel through a branch, and a second run of a ticket with its own session and channel.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
 eight busy sessions at once, or some twenty-five quiet ones; more need a higher `slack.pollSeconds`. An app

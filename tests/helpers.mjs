@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { seal } from '../src/seal.mjs';
 import { startServices } from './fakes/services.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -95,8 +96,21 @@ export async function organization(t, { provider = 'claude', config = {}, reposi
     }
     throw new Error('Did not happen: ' + what + '\nChannel:\n' + services.texts('SHOP-2').join('\n---\n') + '\nSession: ' + JSON.stringify(session()));
   };
+  /** The values the newest session of a ticket was started with. */
+  const values = (key = 'SHOP-2') => {
+    const { text } = services.fires.findLast((fire) => fire.text.startsWith('Ticket Relay session: ' + key + ' '));
+    return Object.fromEntries([...text.matchAll(/^- (\w+): (\S+)$/gm)].map(([, name, value]) => [name, value]));
+  };
+  /** What such a session does to answer, without a shell. */
+  let answered = Math.floor(Date.now() / 1000);
+  const answer = (key, text, kind = 'more') => {
+    const { answers, key: secret } = values(key);
+    const bare = path.join(folder, 'git', 'acme', 'shop.git');
+    const commit = git(bare, '-c', 'user.name=x', '-c', 'user.email=x', 'commit-tree', '-m', '[skip ci]', '-m', seal(secret, kind + '\n' + text), 'main^{tree}');
+    git(bare, 'update-ref', 'refs/heads/' + answers + '-' + ++answered, commit);
+  };
   const said = (text, key = 'SHOP-2') => until('"' + text + '" in the channel of ' + key, () => services.texts(key).find((message) => message.includes(text)));
   const branch = (name = 'shop') => { try { return git(path.join(folder, 'git', 'acme', name + '.git'), 'ls-tree', '--name-only', 'feature/SHOP-1-checkout').split('\n'); } catch { return null; } };
 
-  return { ...services, services, folder, env, start, plan, workflow, ana, feature, task, session, until, said, branch, git, configFile };
+  return { ...services, services, folder, env, start, plan, workflow, ana, feature, task, session, until, said, values, answer, branch, git, configFile };
 }

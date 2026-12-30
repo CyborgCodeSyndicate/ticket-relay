@@ -20,5 +20,7 @@ Actions on your own or GitHub's machines.
 - `claude-cloud`: what people write in the Claude app is posted in Slack too. While it waits, the session sleeps and a script listens.
 - Every run of a ticket has a session and a channel of its own. A new run starts when the ticket is opened again, when its
   label is set again, or with *restart*.
+- `claude-cloud`: only the bot writes in the channel, and there is no thread any more. The session's answers and people's
+  commands travel through the repository, sealed. Sessions need no Slack connector.
 - A plugin for the remote sessions, in `plugin/`: the working rules as a skill, and a hook that names the session after
   its ticket. `agent.cloudPlugin` turns it on.
