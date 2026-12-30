@@ -62,6 +62,8 @@ test('only a message that starts with the prefix or the bot is a command', () =>
   assert.equal(read('@AI: a &lt;b&gt; &amp; c'), 'a <b> & c');
   assert.equal(read('<@UB> stop'), 'stop');
   assert.equal(read('@ai'), '');
+  assert.equal(read('@ai end\n*Sent using* Claude'), 'end');
+  assert.equal(read('@ai end\n*Sent using* <@U2>'), 'end');
   for (const text of ['go on', 'ask @ai later', '@airline tickets']) assert.equal(read(text), null, text);
   assert.equal(read('@ai go', { bot_id: 'B1' }), null);
   assert.equal(read('@ai go', { subtype: 'message_changed' }), null);

@@ -121,7 +121,8 @@ const decode = (text) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replac
 /** The command in a message, or null when it is only people talking. */
 export function commandText(message, { prefix, bot }) {
   if (message.bot_id || !message.user || (message.subtype && message.subtype !== 'file_share')) return null;
-  const text = decode(message.text ?? '').trim();
+  // Claude's Slack connector adds a line of its own to what it sends for a person.
+  const text = decode(message.text ?? '').replace(/\n[*_]*Sent using[*_]* [^\n]*\s*$/, '').trim();
   for (const start of [prefix, '<@' + bot + '>']) {
     if (!text.toLowerCase().startsWith(start.toLowerCase())) continue;
     const rest = text.slice(start.length);
