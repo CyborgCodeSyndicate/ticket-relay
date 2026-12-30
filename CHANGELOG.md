@@ -18,3 +18,8 @@ Actions on your own or GitHub's machines.
 - A ticket that is opened again and done again brings a new session for its feature.
 - Shared workflows, `relay.yml` and `relay-tend.yml`: a project needs only two short files.
 - `claude-cloud`: what people write in the Claude app is posted in Slack too. While it waits, the session sleeps and a script listens.
+- Every run of a ticket has a session and a channel of its own. A new run starts when the ticket is opened again, when its
+  label is set again, or with *restart*.
+- `agent.featureStart`: a feature can get its session together with its first ticket. It waits for commands, and is told
+  when every ticket is done.
+- `claude-cloud`: a session is told to name itself after its ticket.

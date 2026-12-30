@@ -16,7 +16,7 @@ import { TICKET } from './jira.mjs';
 import { accountWarning, agentEnv, providers, resolveCredential } from './providers/index.mjs';
 import { SessionLost } from './providers/process.mjs';
 import { commandText } from './slack.mjs';
-import { acquire, isOpen, LeaseLost } from './state.mjs';
+import { acquire, isOpen, LeaseLost, roundOf } from './state.mjs';
 import { chooseAccount, loadWork } from './work.mjs';
 import { gitRunner, leave, prepare, published, remove, rescue, sync } from './workspace.mjs';
 
@@ -37,6 +37,7 @@ export async function runSession(context, request) {
 
   const issue = await jira.ticket(key);
   const channel = issue.state.channel;
+  const round = roundOf(issue.state);
   if (!channel) throw new Error(key + ' has no channel yet. Run `ticket-relay plan ' + key + '` first.');
   // Slack may be away for a moment; a message shown twice is better than one lost.
   const post = (text, where = channel) => slack.post(where, text).catch(async (error) => {
@@ -66,7 +67,7 @@ export async function runSession(context, request) {
   } catch (error) { return complain(error); }
   if (credential.kind === 'machine' && request.provider === 'codex' && host.isPublic()) return complain(new Error('Codex with the machine\'s own login must not run for a public repository.'));
 
-  const lease = await acquire(jira, key, { force: mode === 'restart', timing });
+  const lease = await acquire(jira, key, { round, timing });
   if (!lease) { log.notice(key + ' already has a running session.'); return 'busy'; }
   const startedAt = Date.now();
   // A session that crashed before its first turn simply starts again.
@@ -93,6 +94,7 @@ export async function runSession(context, request) {
   let turns = 0;
   let doneAsked = issue.state.done === true;
   let closing = false; // the last turn, after the outcome is known
+  let replaced = false; // the ticket has a later run, with a session of its own
   let over = false;
   let asleep = 0;      // since when an agent elsewhere rests, while this bridge goes on listening
   let ready = false; // the channel was read once, so silence means something
@@ -122,7 +124,7 @@ export async function runSession(context, request) {
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
-      place: { thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
+      place: { title: key + ' ' + issue.summary, thread: () => post('Claude starts in the Claude app. It writes its answers in this thread, and they are repeated in the channel.'), key, channel, prefix, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
       news: (reference, message) => leave({ git }, home(), reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
       onQuestion: async (text) => {
@@ -229,8 +231,12 @@ export async function runSession(context, request) {
     const until = Date.now() + timing.closing * 1000;
     while (!outcome && Date.now() < until && work.tasks.some((task) => isOpen(task.session))) {
       await sleep(config.slack.pollSeconds * 1000);
-      work = { ...work, tasks: (await loadWork({ ...context, issue, kind })).tasks };
+      await refresh();
     }
+  }
+  async function refresh() {
+    const { tasks, allDone, repositories } = await loadWork({ ...context, issue, kind });
+    work = { ...work, tasks, allDone, repositories: provider.elsewhere ? repositories : work.repositories };
   }
 
   /** Repeat in the channel what an agent elsewhere wrote in its thread, one reader at a time. */
@@ -353,7 +359,13 @@ export async function runSession(context, request) {
       last = Date.now();
       await save({ cursor: position() });
       if (outcome) return;
-      if (!doneAsked && (await jira.read(key, TICKET))?.done) { doneAsked = true; push({ step: 'done', text: brief.donePrompt(provider.elsewhere) }); }
+      const ticket = await jira.read(key, TICKET);
+      if (roundOf(ticket) > round) { replaced = true; return finish('lost', 'A new run of the ticket started.'); }
+      if (kind === 'feature' && work && Boolean(ticket?.ticketsDone) !== Boolean(lease.state.told)) {
+        await save({ told: Boolean(ticket?.ticketsDone) });
+        if (ticket?.ticketsDone) push({ step: 'tickets', text: '' });
+      }
+      if (!doneAsked && ticket?.done) { doneAsked = true; push({ step: 'done', text: brief.donePrompt(provider.elsewhere) }); }
     }
     if (outcome) return;
     const age = Date.now() - startedAt - host.maxHours * 3_600_000;
@@ -387,7 +399,7 @@ export async function runSession(context, request) {
     every(Math.min(1000, timing.beat * 250), beat);
     work = { ...(await loadWork({ ...context, issue, kind })), elsewhere: provider.elsewhere };
     summary = before?.summary ?? '';
-    await save({ summary, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
+    await save({ summary, told: before ? before.told : work.allDone, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
     workspace = await prepare({ git, server: host.server, dir, repositories: work.repositories, branch: work.branch, base: config.git.base,
       // Commits in a public repository carry no email of a person.
       person: host.isPublic() ? { ...person, email: null } : person });
@@ -416,7 +428,7 @@ export async function runSession(context, request) {
       seen = ts ?? String(startedAt / 1000);
       await save({ cursor: position() });
       if (work.feature.key !== key && work.feature.state.channel) await post('**' + key + ' · ' + issue.summary + '**: started' + (person.name ? ', run by ' + person.name : '') + '. [Its channel](https://slack.com/app_redirect?channel=' + channel + ').', work.feature.state.channel);
-      if (kind === 'feature') await waitForSummaries();
+      if (kind === 'feature' && work.allDone) await waitForSummaries();
       push({ step: 'first', text: brief.firstPrompt(work, commands, skill) });
     } else {
       if (before.status !== 'relaunching') await post('Back again' + (before.status === 'parked' ? '.' : ' after an interruption.'));
@@ -439,13 +451,19 @@ export async function runSession(context, request) {
         await turn(brief.commandsPrompt(batch, skill), batch);
         continue;
       }
+      if (next.step === 'tickets') {
+        await refresh();
+        await waitForSummaries();
+        if (!work.allDone) continue; // one was opened again
+        next.text = brief.ticketsDonePrompt(work, commands, skill);
+      }
       const { status: how, text: said } = await turn(next.text);
       if (next.step === 'done' && how === 'completed' && said) await remember(said);
       if (next.step === 'done' && how !== 'interrupted') finish('ended', '');
     }
     // The disk goes away: what the agent knows is written down first.
     if (agent?.url) {
-      if (outcome === 'parked' || (outcome === 'ended' && !doneAsked)) await agent.turn(brief.leavePrompt(outcome === 'parked'));
+      if (outcome === 'parked' || replaced || (outcome === 'ended' && !doneAsked)) await agent.turn(brief.leavePrompt(outcome === 'parked'));
       if (outcome === 'parked' || outcome === 'ended') await farewell();
     } else if (!provider.elsewhere && host.ephemeral && turns > 0 && (outcome === 'parked' || outcome === 'relaunching')) {
       closing = true;
@@ -467,7 +485,7 @@ export async function runSession(context, request) {
   const how = /** @type {string} */ (outcome);
   clearInterval(nag);
   await agent?.close().catch(() => {});
-  if (host.ephemeral && workspace && how !== 'lost' && how !== 'stopped') await rescueAll();
+  if (host.ephemeral && workspace && (how !== 'lost' || replaced) && how !== 'stopped') await rescueAll();
   over = true;
   try {
     if (how === 'stopped') await lease.save({ beat: 0 }); // reads as crashed, so `tend` starts it again
@@ -476,7 +494,7 @@ export async function runSession(context, request) {
   if (failure) await complainLate(failure);
   if (how === 'ended') {
     await jira.label(key, 'remove').catch((error) => log.warn(error.message));
-    await post('**Session ended.**' + (issue.state.done || doneAsked ? '' : ' For a new one, run the workflow with "restart".'));
+    await post('**Session ended.**' + (issue.state.done || doneAsked ? '' : ' For a new one, set the label again, or run the workflow with "restart".'));
     if (workspace && !(await remove({ git }, dir, workspace.clones).catch(() => false))) log.warn('Kept ' + dir + ': it holds work that is not pushed.');
   }
   if (how === 'parked' && !failure && !asleep) await post('**Paused.** Nobody wrote for a while. Write `' + prefix + ' <message>` to wake the session' + (host.actions ? '; that takes some minutes.' : ', and start it again on its machine.'));

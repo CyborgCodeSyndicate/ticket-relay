@@ -24,8 +24,14 @@ export async function startServices() {
   };
   world.issue = (key, fields = {}) => {
     const { done = false, level = 0, parent, labels = [], assignee, watchers = [], repository, summary = 'Title of ' + key, description = '' } = fields;
-    issues.set(key, { key, done, level, parent, labels, assignee, watchers, repository, summary, description, properties: {} });
+    issues.set(key, { key, done, level, parent, labels, assignee, watchers, repository, summary, description, properties: {}, changes: [] });
     return issues.get(key);
+  };
+  /** Somebody sets a ticket's labels, and Jira remembers it. */
+  world.relabel = (key, labels) => {
+    const issue = issues.get(key);
+    issue.changes.unshift({ id: String(10_000 + ++count), items: [{ field: 'labels', fromString: issue.labels.join(' '), toString: labels.join(' ') }] });
+    issue.labels = labels;
   };
   world.channelOf = (key) => channels.get(issues.get(key).properties['ticket-relay']?.channel);
   world.texts = (key) => (world.channelOf(key)?.messages ?? []).filter((m) => m.bot_id).map((m) => m.text);
@@ -71,6 +77,7 @@ export async function startServices() {
     }
     return {
       key, names: NAMES, properties: structuredClone(issue.properties),
+      ...(url.searchParams.get('expand')?.includes('changelog') && { changelog: { histories: issue.changes } }),
       fields: {
         summary: issue.summary, description: issue.description, labels: issue.labels, customfield_1: issue.repository ?? null,
         issuetype: { name: issue.level > 0 ? 'Epic' : 'Task', hierarchyLevel: issue.level },

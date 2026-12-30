@@ -75,17 +75,44 @@ describe('a story with sub-tasks', { concurrency: 4 }, () => {
     back.done = true;
     for (const round of [1, 2]) {
       const [one] = await org.workflow('SHOP-11');
-      await org.until('the start ' + round, () => org.texts('SHOP-11').filter((text) => text.includes('Did (turn 1)')).length === round);
+      await org.said('Did (turn 1)', 'SHOP-11');
+      for (const key of ['SHOP-10', 'SHOP-11']) assert.equal(org.channelOf(key).name.endsWith('-2'), round === 2, key + ' has a channel for each round');
       front.done = true;
       const requests = await org.workflow('SHOP-11');
       assert.equal(requests.length, 1, 'round ' + round);
       await one.done;
-      await org.until('the story ' + round, () => org.texts('SHOP-10').filter((text) => text.includes('Did (turn 1) Every ticket')).length === round);
+      await org.said('Did (turn 1) Every ticket', 'SHOP-10');
       org.say('SHOP-10', org.ana.id, '@ai end');
       await requests[0].done;
       assert.deepEqual((await org.plan('SHOP-11')).sessions, [], 'another change of a finished ticket starts nothing');
       front.done = false;
     }
+  });
+
+  test('the story\'s session can start with its first ticket: it waits for commands, and is told when all is done', async (t) => {
+    const { org, front, back } = await story(t, { config: { jira: { repositoryField: 'Repository' }, agent: { featureStart: 'with-tickets' } } });
+    const [one, feature] = await org.workflow('SHOP-11');
+    await Promise.all([org.said('Did (turn 1)', 'SHOP-11'), org.said('Did (turn 1) This session is for the whole feature', 'SHOP-10')]);
+    const { sessions } = await org.plan('SHOP-12');
+    assert.deepEqual(sessions.map(({ key }) => key), ['SHOP-12'], 'the story has its session already');
+    const two = org.start(['session', JSON.stringify(sessions[0])]);
+    await org.said('Did (turn 1)', 'SHOP-12');
+    org.say('SHOP-10', org.ana.id, '@ai how is it going');
+    await org.said('Ana Petrova: how is it going', 'SHOP-10');
+    front.done = true;
+    await org.plan('SHOP-11');
+    await one.done;
+    back.done = true;
+    assert.deepEqual((await org.plan('SHOP-12')).sessions, []);
+    await two.done;
+    await org.said('Did (turn 3) Every ticket of the feature', 'SHOP-10');
+    const told = prompts(org).filter((text) => text.startsWith('Every ticket of the feature'));
+    assert.equal(told.length, 1);
+    for (const key of ['SHOP-11', 'SHOP-12']) assert.match(told[0], new RegExp('<ticket-summary key="' + key + '">\nSUMMARY'));
+    assert.deepEqual((await org.plan('SHOP-12')).sessions, []);
+    assert.equal(org.channelOf('SHOP-10').name, 'shop-10-vouchers');
+    org.say('SHOP-10', org.ana.id, '@ai end');
+    await feature.done;
   });
 
   test('a status can start a session instead of the label', async (t) => {
@@ -127,6 +154,7 @@ describe('a story with sub-tasks', { concurrency: 4 }, () => {
     assert.match(await org.said('*SHOP-11 · Title of SHOP-11*: done', 'SHOP-10'), /the form is \*built\*/);
     await org.said('session_2', 'SHOP-10');
     const { text } = org.fires[1];
+    assert.match(text, /name this session, .*: `SHOP-10 Vouchers`/);
     assert.match(text, /several repositories: acme\/shop, acme\/api\. This session starts in acme\/shop/);
     assert.match(text, /<ticket-summary key="SHOP-11">\nthe form is \*built\*/);
     assert.ok(!/each in its own folder/.test(text));

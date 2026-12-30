@@ -102,10 +102,9 @@ describe('a session\'s life', { concurrency: 4 }, () => {
     await org.said('Did (turn 1)');
     const id = org.session().agentSession;
     const [next] = (await org.start(['plan', 'SHOP-2', '--restart']).done).sessions;
-    assert.equal(next.mode, 'restart');
     org.start(['session', JSON.stringify(next)]);
     assert.match((await old.done).log, /SHOP-2: lost/);
-    await org.until('a second start', () => org.texts('SHOP-2').filter((text) => text.includes('Did (turn 1)')).length === 2);
+    await org.said('Did (turn 1)');
     assert.notEqual(org.session().agentSession, id);
   });
 
@@ -165,7 +164,38 @@ describe('a session\'s life', { concurrency: 4 }, () => {
     alone.done = true;
     assert.deepEqual((await org.plan('SHOP-9')).sessions, []);
     alone.done = false;
-    assert.equal((await org.plan('SHOP-9')).sessions[0].mode, 'restart');
+    assert.equal((await org.plan('SHOP-9')).sessions.length, 1);
+    assert.equal(org.channelOf('SHOP-9').name, 'shop-9-fix-it-2');
+  });
+
+  test('the label set again: a new session in a new channel, also while the last one runs or after "end"', async (t) => {
+    const org = await organization(t);
+    const [one] = await org.workflow('SHOP-2');
+    await org.said('Did (turn 1)');
+    const first = org.channelOf('SHOP-2');
+    const id = org.session().agentSession;
+    org.relabel('SHOP-2', ['ticket-relay-open']);
+    assert.deepEqual((await org.plan('SHOP-2')).sessions, [], 'without the label nothing starts');
+    org.relabel('SHOP-2', ['ticket-relay-open', 'ai-ready']);
+    const requests = await Promise.all((await org.plan('SHOP-2')).sessions.concat((await org.plan('SHOP-2')).sessions));
+    assert.equal(requests.length, 2, 'its own label brings a second request before the session began');
+    const bridges = requests.map((request) => org.start(['session', JSON.stringify(request)]));
+    assert.match((await one.done).log, /SHOP-2: lost/);
+    await org.said('Did (turn 1)');
+    assert.match((await Promise.race(bridges.map((bridge) => bridge.done))).log, /already has a running session/);
+    assert.equal(org.channelOf('SHOP-2').name, first.name + '-2');
+    assert.notEqual(org.session().agentSession, id);
+    assert.match(first.messages.at(-1).text, /new run of SHOP-2 started/);
+    assert.equal(org.texts('SHOP-2').filter((text) => text.includes('Session started')).length, 1);
+    assert.deepEqual((await org.plan('SHOP-2')).sessions, [], 'any other change starts nothing');
+    org.say('SHOP-2', org.ana.id, '@ai end');
+    await org.said('Session ended');
+    assert.deepEqual((await org.plan('SHOP-2')).sessions, []);
+    org.relabel('SHOP-2', []);
+    org.relabel('SHOP-2', ['ai-ready']);
+    assert.equal((await org.plan('SHOP-2')).sessions.length, 1);
+    assert.equal(org.channelOf('SHOP-2').name, first.name + '-3');
+    assert.equal(org.channelOf('SHOP-1').name, 'shop-1-checkout', 'the feature had no session yet');
   });
 
   test('"end" written to a paused session ends it', async (t) => {

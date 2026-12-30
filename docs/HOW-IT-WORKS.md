@@ -40,6 +40,7 @@ and write to it there. The bridge still runs as a job, but only between Slack an
 - It starts the session through the API trigger of a scheduled task that belongs to the assignee, and posts the link.
 - The session writes its answers into one thread, through its Slack connector and so in its person's name. The bot
   repeats them in the channel. So the session needs no Slack token of its own.
+- It is told to name itself after its ticket. The API cannot set a name, so it depends on the tools the session has.
 - The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
   needs `claude --cloud` and a full login, which ends after 30 days and cannot live in a GitHub secret.
 - Commands reach it through a git reference, `refs/ticket-relay/...`, which the session reads every ten seconds. It
@@ -65,7 +66,7 @@ With the other agents a session does not appear in the vendor's app. Slack is wh
 
 Three properties on the Jira ticket, invisible to people:
 
-- `ticket-relay`, written by `plan`: the channel, the feature's branch, and whether the ticket is done.
+- `ticket-relay`, written by `plan`: the number of the ticket's run, its channel, the feature's branch, and whether the ticket is done.
 - `ticket-relay-session`, written by the running session: who holds it, a sign of life every minute, the
   agent's conversation id, the last Slack message it dealt with, and its last summary.
 - `ticket-relay-tend`, written by `tend`: what it woke the session for, so that it does so once.
@@ -85,8 +86,8 @@ told so and looks at the repository; the command itself is not repeated. 👀 on
 | any change while a session is paused | it wakes |
 | done, for a ticket or a feature with a session | the session writes its summary and ends; a ticket's summary is posted in the feature's channel too |
 | done, and it was the feature's last ticket | the feature's session starts, with the feature's assignee; it waits up to ten minutes for summaries that are still being written |
-| opened again | a new session starts, if the label is still there. When the ticket is done again, its feature gets a new session too, unless the last one is still open |
-| any change after `@ai end` | nothing; run the workflow with *restart* |
+| opened again, or its label set again (or it comes back to a status of `jira.readyStatuses`) | a new run: a new session in a new channel, `<name>-2`, `-3` and so on. The branch stays. A session that still runs is told to stop, and its channel says where the work goes on. The feature gets a new channel and session too, once it had a session |
+| any change after `@ai end` | nothing, until the label is set again or the workflow runs with *restart* |
 
 A feature is an epic, or a story with sub-tasks. A story that is marked as ready itself is worked on as a ticket.
 

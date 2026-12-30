@@ -3,6 +3,7 @@
 
 import { fill, PROVIDERS, slug } from './config.mjs';
 import { fieldText, toPerson } from './jira.mjs';
+import { roundOf } from './state.mjs';
 
 /** Something a person must fix first. It is told in the ticket's channel. */
 export class Refusal extends Error {}
@@ -16,9 +17,19 @@ export const isDone = (issue, config) =>
 export const isReady = (issue, config) =>
   issue.labels.includes(config.jira.readyLabel.toLowerCase()) || config.jira.readyStatuses.some((name) => name.toLowerCase() === issue.status.toLowerCase());
 
+/** The change that last marked it as ready, as a number that grows. 0 when it was created that way, or long ago. */
+export function markedAt(issue, config) {
+  const label = config.jira.readyLabel.toLowerCase();
+  const labels = (text) => String(text ?? '').toLowerCase().split(/\s+/);
+  const marks = ({ field, fromString: from, toString: to }) =>
+    (field === 'labels' && labels(to).includes(label) && !labels(from).includes(label)) ||
+    (field === 'status' && config.jira.readyStatuses.some((name) => name.toLowerCase() === String(to).toLowerCase()));
+  return Math.max(0, ...issue.changes.filter((change) => change.items.some(marks)).map((change) => Number(change.id)));
+}
+
 /** Its work is in the tickets below it: an epic, or a story with sub-tasks that is not itself marked as ready. */
 export const holdsTickets = (issue, config) =>
-  issue.isFeature || issue.session?.kind === 'feature' || (issue.subtasks.length > 0 && !isReady(issue, config) && !issue.session);
+  issue.isFeature || issue.last?.kind === 'feature' || (issue.subtasks.length > 0 && !isReady(issue, config) && !issue.last);
 
 /** "owner/name" for a ticket: the configured field, or the repository the workflow runs in. */
 function repositoryOf(issue, config, host) {
@@ -46,7 +57,7 @@ export async function loadWork({ jira, config, host, issue, kind }) {
   if (new Set(folders).size < folders.length) throw new Refusal('Two repositories of ' + issue.key + ' have the same name.');
   // Kept from the first time: a feature that gets another title keeps its branch.
   const kept = /^\w[\w./-]*$/.test(feature.state.branch ?? '') ? feature.state.branch : null;
-  return { issue, feature, kind, tasks, repositories, branch: kept ?? fill(config.git.branch, { feature }).replace(/[-/]+$/, '') };
+  return { issue, feature, kind, tasks, allDone: tasks.every((task) => isDone(task, config)), repositories, branch: kept ?? fill(config.git.branch, { feature }).replace(/[-/]+$/, '') };
 }
 
 export async function children(jira, key) {
@@ -78,12 +89,13 @@ export function secretName(mode, provider, person) {
   return mode === 'machine' ? '' : provider.toUpperCase().replace('-', '_') + '_' + (mode === 'shared' ? 'SHARED' : person.id);
 }
 
-/** Create the ticket's channel once, and invite whoever joined the ticket since. Returns its id. */
+/** Create the channel of the ticket's present run, and invite whoever joined the ticket since. Returns its id. */
 export async function openChannel({ jira, slack, config, log }, issue, feature, repository) {
   const isTask = issue.key !== feature.key;
   if (!issue.state.channel) {
     const template = isTask ? config.slack.taskChannel : config.slack.featureChannel;
-    const name = slug(fill(template, { feature, task: issue, repository: repository && slug(repository.split('/')[1]) }), 80);
+    const round = roundOf(issue.state);
+    const name = slug(fill(template, { feature, task: issue, repository: repository && slug(repository.split('/')[1]) }), round > 1 ? 75 : 80) + (round > 1 ? '-' + round : '');
     issue.state.channel = await slack.openChannel(name, config.slack.private);
     await jira.write(issue.key, 'ticket-relay', issue.state);
     if (!repository) await slack.post(issue.state.channel, '## ' + issue.key + ' · ' + issue.summary + '\nMilestones and summaries of [this feature](' + issue.url + ') are posted here. Each ticket gets its own channel.');

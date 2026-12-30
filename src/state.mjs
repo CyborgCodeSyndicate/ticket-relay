@@ -19,20 +19,24 @@ export const isOpen = (session) => OPEN.includes(session?.status);
 export const isLive = (session, timing, now = Date.now()) =>
   ['starting', 'running'].includes(session?.status) && now - session.beat < timing.dead * 1000;
 
+/** Each run of a ticket has a number, a session and a channel of its own. `run` was taken: it is the run on GitHub. */
+export const roundOf = (state) => state?.round ?? 1;
+
 export class LeaseLost extends Error {}
 
 /**
  * @param {ReturnType<typeof import('./jira.mjs').jiraClient>} jira
  * @param {string} key
- * @param {{force?: boolean, timing: import('./host.mjs').Timing}} options
+ * @param {{round?: number, timing: import('./host.mjs').Timing}} options  a later run takes the lease from an earlier one
  */
-export async function acquire(jira, key, { force = false, timing }) {
-  const before = await jira.read(key, SESSION);
-  const live = isLive(before, timing);
-  if (live && !force) return null;
+export async function acquire(jira, key, { round = 1, timing }) {
+  const found = await jira.read(key, SESSION);
+  const live = isLive(found, timing);
+  if (roundOf(found) > round || (live && roundOf(found) === round)) return null;
+  const before = roundOf(found) === round ? found : null;
 
   const holder = randomUUID();
-  let state = { ...before, holder, beat: Date.now(), status: 'starting' };
+  let state = { ...before, round, holder, beat: Date.now(), status: 'starting' };
   await jira.write(key, SESSION, state);
   // A live bridge notices at its next beat that it was replaced, and stops its agent.
   await sleep((live ? timing.beat * 1.5 : 0) * 1000 + timing.settle * 1000);

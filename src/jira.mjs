@@ -3,8 +3,9 @@
 
 import { plain } from './config.mjs';
 import { request } from './http.mjs';
+import { roundOf } from './state.mjs';
 
-/** Written by `plan` only: { v, channel, done, notice }. */
+/** Written by `plan` only: { v, round, channel, done, ticketsDone, notice, marked, branch }. */
 export const TICKET = 'ticket-relay';
 /** Written by the session that holds the lease only; see state.mjs. */
 export const SESSION = 'ticket-relay-session';
@@ -43,8 +44,10 @@ export function jiraClient({ url, email, token }) {
     myself: () => call('GET', 'myself'),
 
     async ticket(key) {
-      const issue = await call('GET', 'issue/' + key + '?expand=names&properties=' + TICKET + ',' + SESSION);
+      const issue = await call('GET', 'issue/' + key + '?expand=names,changelog&properties=' + TICKET + ',' + SESSION);
       const { fields } = issue;
+      const state = known(issue.properties?.[TICKET]) ?? {};
+      const last = known(issue.properties?.[SESSION]) ?? null;
       const ids = Object.fromEntries(Object.entries(issue.names ?? {}).map(([id, name]) => [String(name).toLowerCase(), id]));
       const field = (name) => {
         const id = ids[name.toLowerCase()];
@@ -62,8 +65,12 @@ export function jiraClient({ url, email, token }) {
         status: fields.status?.name ?? '',
         category: fields.status?.statusCategory?.key ?? '',
         labels: (fields.labels ?? []).map((label) => label.toLowerCase()),
-        state: known(issue.properties?.[TICKET]) ?? {},
-        session: known(issue.properties?.[SESSION]) ?? null,
+        state,
+        /** The session of the ticket's present run; `last` can still be the one of an earlier run. */
+        session: roundOf(last) === roundOf(state) ? last : null,
+        last,
+        /** The latest changes: [{ id, items: [{ field, fromString, toString }] }]. */
+        changes: issue.changelog?.histories ?? [],
         field,
         /** The people in a field; "Watchers" is not a field but works like one. */
         people: async (name) =>
