@@ -44,7 +44,8 @@ and write to it there. The bridge still runs as a job, but only between Slack an
   the bridge posts it as the bot and deletes the branch within seconds. The session needs no Slack access.
 - The first message holds the working rules and the values of the ticket. With the plugin (`agent.cloudPlugin`) it holds
   only the values: the rules are its skill `remote-session`, in `plugin/`, which is also where the long message comes from.
-- The API cannot set a session's name. A hook of the plugin does it, from the first message.
+- The API cannot set a session's name. A hook of the plugin gives Claude Code the ticket as the name, but the Claude app
+  does not show it (seen in December 2026): there the session has the name of the scheduled task until somebody renames it.
 - Codex can install the same plugin, but it does not run the hook before somebody trusts it there. No agent of Ticket
   Relay starts Codex in the cloud yet, and on a runner the bridge gives the rules, so nothing needs it for Codex today.
 - The app lists it under *Code > Scheduled*, in the task's history, not among the normal sessions. A normal session
@@ -115,7 +116,8 @@ token from `claude setup-token`: from a change in Jira to the pushed branch, a p
 6. Codex on Linux in a container: its sandbox may need privileges that containers do not give.
 7. A story with sub-tasks as the feature, the summaries posted in the feature's channel, and a `taskCommand` of
    each repository.
-8. The plugin in a cloud session, answers that travel through a branch, and a second run of a ticket with its own session and channel.
+8. A second run of the same ticket, and a feature in several repositories, in the Claude app. The plugin, answers that
+   travel through a branch, and a feature's session that starts by itself worked there.
 
 Slack lets an app you made for your own workspace read channels about 50 times a minute. That is enough for
 eight busy sessions at once, or some twenty-five quiet ones; more need a higher `slack.pollSeconds`. An app

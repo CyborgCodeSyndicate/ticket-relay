@@ -133,7 +133,7 @@
           "default": ""
         },
         "cloudPlugin": {
-          "description": "For claude-cloud: true when the cloud environment of the scheduled task installs the plugin of Ticket Relay. The working rules then come from its skill, not from a long first message, and sessions are named after their ticket.",
+          "description": "For claude-cloud: true when the cloud environment of the scheduled task installs the plugin of Ticket Relay. The working rules then come from its skill, not from a long first message.",
           "type": "boolean",
           "default": false
         },

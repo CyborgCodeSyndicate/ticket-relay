@@ -23,4 +23,4 @@ Actions on your own or GitHub's machines.
 - `claude-cloud`: only the bot writes in the channel, and there is no thread any more. The session's answers and people's
   commands travel through the repository, sealed. Sessions need no Slack connector.
 - A plugin for the remote sessions, in `plugin/`: the working rules as a skill, and a hook that names the session after
-  its ticket. `agent.cloudPlugin` turns it on.
+  its ticket, which the Claude app does not show yet. `agent.cloudPlugin` turns it on.
