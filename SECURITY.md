@@ -22,7 +22,8 @@ give the runner nothing it does not need.
 
 **The runner.** Use a machine or a user that does nothing else, and no runner that also serves public
 repositories. Everybody whose sessions run on it can reach what is on it, other people's sessions included.
-In `machine` mode that includes the login itself.
+In `machine` mode that includes the login itself. The agent `claude-app` always uses the login of the machine's user, so
+give each person a user of their own: [own machine](docs/OWN-MACHINE.md).
 
 **Tokens.** The Jira account needs only the projects in use. The Jira rule's GitHub token needs only
 *Actions* on one repository. `TICKET_RELAY_GIT_TOKEN` needs only *Contents* on the repositories in use.

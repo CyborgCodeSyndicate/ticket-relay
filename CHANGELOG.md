@@ -24,3 +24,5 @@ Actions on your own or GitHub's machines.
   commands travel through the repository, sealed. Sessions need no Slack connector.
 - A plugin for the remote sessions, in `plugin/`: the working rules as a skill, and a hook that names the session after
   its ticket, which the Claude app does not show yet. `agent.cloudPlugin` turns it on.
+- New agent `claude-app`: Claude Code on your own machine, as a session with the ticket's name that people can open in the
+  Claude app. Each person uses their own login, and their tickets go to runners with their label. Not tried on a real server yet.

@@ -43,8 +43,9 @@ jobs:
       fail-fast: false
       matrix: { session: "${{ fromJSON(needs.plan.outputs.sessions) }}" }
     name: session ${{ matrix.session.key }}
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # `claude-app` runs only where its owner is signed in, on a runner with their label.
+    runs-on: ${{ matrix.session.runner && fromJSON(format('["self-hosted", "{0}"]', matrix.session.runner)) || fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ matrix.session.runner && 1410 || inputs.timeout-minutes }}
     permissions: { contents: write, actions: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

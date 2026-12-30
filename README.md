@@ -142,6 +142,9 @@ these remote sessions only, so do not add it to your account:
 
 What is different then: [How it works](docs/HOW-IT-WORKS.md#sessions-in-the-claude-app).
 
+On your own machine, use the agent `claude-app` instead: the session has the ticket's name in the Claude app, and
+permissions are asked in Slack. Each person signs in there once a month: [own machine](docs/OWN-MACHINE.md).
+
 ## Configuration
 
 Optional: `.github/ticket-relay.json`. Every key has a default, and a mistake is explained. All keys are
@@ -162,7 +165,7 @@ described in [`schema/config.schema.json`](schema/config.schema.json), which you
 }
 ```
 
-- **The agent** of a ticket: its label `ai:claude`, `ai:codex` or `ai:claude-cloud`, else the assignee's `provider` under
+- **The agent** of a ticket: its label `ai:claude`, `ai:codex`, `ai:claude-cloud` or `ai:claude-app`, else the assignee's `provider` under
   `people`, else `agent.provider`.
 - **Fewer questions**: commands under `agent.allow` never ask, with plain arguments or without; anything chained to
   them does. `"approvals": "never"` stops all questions; use it only on a throwaway machine.

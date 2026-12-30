@@ -6,15 +6,12 @@
  * process over localhost and waits, for days if it must.
  */
 
-import { randomBytes, randomUUID } from 'node:crypto';
-import http from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { hookServer } from './hooks.mjs';
 import { SessionLost, start, stop, version } from './process.mjs';
 
-const HOOK = fileURLToPath(new URL('./claude-hook.mjs', import.meta.url));
-const WEEK = 604_800;
 /** Local git bookkeeping needs no question; pushing is not the agent's job. */
-const ALLOWED = ['add', 'commit', 'status', 'diff', 'log', 'show'].map((verb) => 'Bash(git ' + verb + ':*)');
+export const ALLOWED = ['add', 'commit', 'status', 'diff', 'log', 'show'].map((verb) => 'Bash(git ' + verb + ':*)');
 
 /** @type {import('./index.mjs').Provider} */
 export const claude = {
@@ -30,11 +27,8 @@ export const claude = {
   },
 
   async open(options) {
-    const token = randomBytes(24).toString('hex');
-    const server = await listen(token, options.onApproval);
-    const address = /** @type {import('node:net').AddressInfo} */ (server.address());
-    const env = { ...options.env, TICKET_RELAY_HOOK: 'http://127.0.0.1:' + address.port + '/', TICKET_RELAY_HOOK_TOKEN: token };
-    const hook = { type: 'command', command: quote(process.execPath) + ' ' + quote(HOOK), timeout: WEEK };
+    const hooks = await hookServer(['PermissionRequest'], options.onApproval);
+    const env = { ...options.env, ...hooks.env };
     let resume = options.sessionId !== null;
     let child = null;
     let stopped = false;
@@ -45,7 +39,7 @@ export const claude = {
         const args = [
           '-p', '--output-format', 'json',
           '--permission-mode', options.approvals === 'never' ? 'bypassPermissions' : 'acceptEdits',
-          '--settings', JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '', hooks: [hook] }] } }),
+          '--settings', hooks.settings,
           '--append-system-prompt', options.rules,
           '--allowedTools', ALLOWED.join(','),
           // Nobody sits at a dialog: questions are asked in the closing message.
@@ -75,15 +69,12 @@ export const claude = {
       },
       async close() {
         session.interrupt();
-        server.closeAllConnections();
-        server.close();
+        hooks.close();
       },
     };
     return session;
   },
 };
-
-const quote = (text) => '"' + text + '"';
 
 function finish(child, input) {
   return new Promise((resolve) => {
@@ -104,24 +95,4 @@ function parse(out) {
   } catch {
     return null;
   }
-}
-
-/** Receives the hook's requests, and answers each when a person did. */
-function listen(token, onApproval) {
-  const server = http.createServer(async (incoming, response) => {
-    if (incoming.headers.authorization !== 'Bearer ' + token) return response.writeHead(403).end();
-    let body = '';
-    for await (const part of incoming) body += part;
-    try {
-      const { tool_name: tool, tool_input: input } = JSON.parse(body);
-      const { allow, reason } = await onApproval({ tool, detail: input?.command ?? JSON.stringify(input, null, 2) });
-      response.end(JSON.stringify(allow ? { behavior: 'allow' } : { behavior: 'deny', message: reason }));
-    } catch (error) {
-      response.writeHead(500).end(/** @type {Error} */ (error).message);
-    }
-  });
-  return /** @type {Promise<http.Server>} */ (new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server));
-  }));
 }

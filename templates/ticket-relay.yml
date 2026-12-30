@@ -43,7 +43,7 @@ jobs:
       matrix: { session: "${{ fromJSON(needs.plan.outputs.sessions) }}" }
     name: session ${{ matrix.session.key }}
     # Your own machine. To try it without one: runs-on: ubuntu-latest, timeout-minutes: 355
-    runs-on: [self-hosted, ticket-relay]
+    runs-on: [self-hosted, "${{ matrix.session.runner || 'ticket-relay' }}"]
     timeout-minutes: 1410
     permissions: { contents: write, actions: write }
     # A computed secret name makes GitHub send every secret of this repository to the machine. To send only

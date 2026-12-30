@@ -6,11 +6,11 @@
 
 import { isKey, OPEN_LABEL, TICKET } from './jira.mjs';
 import { isLive, isOpen, roundOf } from './state.mjs';
-import { children, chooseAccount, holdsTickets, isDone, isReady, loadWork, markedAt, openChannel, Refusal, secretName } from './work.mjs';
+import { children, chooseAccount, holdsTickets, isDone, isReady, loadWork, markedAt, openChannel, Refusal, runnerLabel, secretName } from './work.mjs';
 
 /**
  * @typedef {{key: string, kind: 'task'|'feature', mode: 'fresh'|'resume', provider: string,
- *            person: {id: string}, secret: string}} SessionRequest  GitHub prints it in the log, so it names nobody
+ *            person: {id: string}, secret: string, runner?: string}} SessionRequest  GitHub prints it in the log, so it names nobody
  * @returns {Promise<SessionRequest[]>}
  */
 export async function plan(context, { key, restart = false }) {
@@ -112,7 +112,8 @@ async function request(context, issue, kind, how) {
     const notice = mode === 'resume' ? '' : WAITING;
     const marked = mode === 'resume' ? issue.state.marked : markedAt(issue, context.config);
     if ((issue.state.notice ?? '') !== notice || issue.state.marked !== marked) await save(context, issue, { notice, marked });
-    return [{ key: issue.key, kind, mode, ...account, person: { id: account.person.id } }];
+    const runner = runnerLabel(account.provider, account.person);
+    return [{ key: issue.key, kind, mode, ...account, person: { id: account.person.id }, ...(runner && { runner }) }];
   } catch (error) {
     if (error instanceof Refusal && issue.state.channel && issue.state.notice !== error.message) {
       await context.slack.post(issue.state.channel, '**Not started.** ' + error.message + ' Ticket Relay looks again when the ticket changes, or when you run its workflow.');

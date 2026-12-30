@@ -10,6 +10,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sleep } from './http.mjs';
 
 const PASSED = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'LANG',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'SSL_CERT_FILE'];
@@ -36,28 +37,42 @@ export function gitRunner({ server, token, env = process.env }) {
   return git;
 }
 
-/** @typedef {{name: string, dir: string, mirror: string, url: string}} Clone */
+/**
+ * `branch` is the clone's own name for the work branch, when several tickets share one clone.
+ * @typedef {{name: string, dir: string, mirror: string, url: string, branch?: string, main?: string}} Clone
+ */
 
 const has = (git, ref, dir) => git(['rev-parse', '--verify', '--quiet', ref], dir).then(() => true, () => false);
 
 /** GitHub → mirror → clone. */
 async function fetchAll(git, { dir, mirror, url }) {
   await git(['fetch', '--quiet', '--prune', '--no-tags', url, '+refs/heads/*:refs/heads/*'], mirror, { online: true });
-  if (fs.existsSync(path.join(dir, '.git'))) await git(['fetch', '--quiet', '--prune', '--no-tags', mirror, '+refs/heads/*:refs/remotes/origin/*'], dir);
+  if (!fs.existsSync(path.join(dir, '.git'))) return;
+  const fetch = () => git(['fetch', '--quiet', '--prune', '--no-tags', mirror, '+refs/heads/*:refs/remotes/origin/*'], dir);
+  // Sessions that share a clone can get in each other's way for a moment.
+  await fetch().catch(() => sleep(2000).then(fetch));
 }
 
-const rebasing = (dir) => ['rebase-merge', 'rebase-apply'].some((name) => fs.existsSync(path.join(dir, '.git', name)));
+/** Git's own folder; a worktree has only a file that names it. */
+function gitFolder(dir) {
+  const own = path.join(dir, '.git');
+  return fs.statSync(own).isDirectory() ? own : path.resolve(dir, fs.readFileSync(own, 'utf8').replace(/^gitdir:\s*/, '').trim());
+}
+const rebasing = (dir) => ['rebase-merge', 'rebase-apply'].some((name) => fs.existsSync(path.join(gitFolder(dir), name)));
 
 /**
  * Clone what is missing and get onto the branch, without losing anything local.
+ * With `shared`, a ticket gets a worktree of one clone of the machine's user, who had to say only once that they trust it.
+ * There the branch has a name of the ticket's own, because two worktrees cannot be on the same one.
  * @returns {Promise<{cwd: string, clones: Clone[]}>}
  */
-export async function prepare({ git, server, dir, repositories, branch, base, person }) {
+export async function prepare({ git, server, dir, repositories, branch, base, person, shared = null }) {
   const work = path.join(dir, 'work');
   fs.mkdirSync(work, { recursive: true, mode: 0o700 });
   const clones = repositories.map((name) => {
     const folder = name.split('/')[1];
-    return { name, dir: path.join(work, folder), mirror: path.join(dir, 'mirrors', folder + '.git'), url: server + '/' + name + '.git' };
+    return { name, dir: path.join(work, folder), mirror: path.join(dir, 'mirrors', folder + '.git'), url: server + '/' + name + '.git',
+      ...(shared && { branch: 'ticket-relay/' + shared.key, main: path.join(shared.folder, name) }) };
   });
   await Promise.all(clones.map(async (clone) => {
     const { name, dir: own, mirror, url } = clone;
@@ -69,18 +84,28 @@ export async function prepare({ git, server, dir, repositories, branch, base, pe
     if (main) await git(['symbolic-ref', 'HEAD', 'refs/heads/' + main], mirror);
     await fetchAll(git, clone);
     if (!fs.existsSync(path.join(own, '.git'))) {
-      await git(['clone', '--quiet', mirror, own], work);
-      await git(['remote', 'set-url', 'origin', url], own);
+      const first = clone.main ?? own;
+      if (!fs.existsSync(path.join(first, '.git'))) {
+        fs.mkdirSync(path.dirname(first), { recursive: true });
+        await git(['clone', '--quiet', mirror, first], work);
+        await git(['remote', 'set-url', 'origin', url], first);
+      }
+      if (clone.main) {
+        await fetchAll(git, { ...clone, dir: clone.main });
+        await git(['worktree', 'prune'], clone.main);
+        await git(['worktree', 'add', '--quiet', '--detach', own, 'refs/remotes/origin/' + main], clone.main);
+      }
     }
     // In the middle of a rebase the agent goes on where it was.
     const current = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], own).catch(() => '');
-    if (current !== branch && !rebasing(own)) {
-      if (await has(git, 'refs/heads/' + branch, own)) await git(['checkout', '--quiet', branch, '--'], own);
-      else if (await has(git, 'refs/remotes/origin/' + branch, own)) await git(['checkout', '--quiet', '-b', branch, '--track', 'origin/' + branch], own);
+    const local = clone.branch ?? branch;
+    if (current !== local && !rebasing(own)) {
+      if (await has(git, 'refs/heads/' + local, own)) await git(['checkout', '--quiet', local, '--'], own);
+      else if (await has(git, 'refs/remotes/origin/' + branch, own)) await git(['checkout', '--quiet', '-b', local, '--track', 'origin/' + branch], own);
       else {
         const from = base || main;
         if (!from || !(await has(git, 'refs/remotes/origin/' + from, own))) throw new Error(name + ' has no branch ' + (from || 'to start from') + '.');
-        await git(['checkout', '--quiet', '--no-track', '-b', branch, 'refs/remotes/origin/' + from], own);
+        await git(['checkout', '--quiet', '--no-track', '-b', local, 'refs/remotes/origin/' + from], own);
       }
     }
     if (!(await git(['config', 'user.email'], own).catch(() => ''))) {
@@ -88,7 +113,7 @@ export async function prepare({ git, server, dir, repositories, branch, base, pe
       await git(['config', 'user.email', person.email || 'ticket-relay@localhost'], own);
     }
   }));
-  return { cwd: clones.length === 1 ? clones[0].dir : work, clones };
+  return { cwd: clones.length === 1 || shared ? clones[0].dir : work, clones };
 }
 
 /** Clone → mirror → GitHub; never by force. */
@@ -133,7 +158,7 @@ const unpushed = async (git, dir) => (await git(['rev-list', '--count', 'HEAD', 
 export async function sync({ git, branch }, /** @type {Clone} */ clone) {
   const { name, dir } = clone;
   if (rebasing(dir)) return 'conflict';
-  if ((await git(['rev-parse', '--abbrev-ref', 'HEAD'], dir)) !== branch) throw new Error(name + ' is not on ' + branch + ' any more.');
+  if ((await git(['rev-parse', '--abbrev-ref', 'HEAD'], dir)) !== (clone.branch ?? branch)) throw new Error(name + ' is not on ' + branch + ' any more.');
   await fetchAll(git, clone);
   const remote = 'refs/remotes/origin/' + branch;
   if ((await has(git, remote, dir)) && (await git(['rev-list', '--count', 'HEAD..' + remote], dir)) !== '0') {
@@ -168,8 +193,13 @@ export async function rescue({ git }, /** @type {Clone} */ clone, target) {
 export async function remove({ git }, dir, /** @type {Clone[]} */ clones) {
   for (const clone of clones) {
     if (await git(['status', '--porcelain'], clone.dir)) return false;
-    if ((await git(['rev-list', '--count', '--branches', '--not', '--remotes=origin'], clone.dir)) !== '0') return false;
+    if ((await git(['rev-list', '--count', clone.branch ? 'HEAD' : '--branches', '--not', '--remotes=origin'], clone.dir)) !== '0') return false;
     if (await git(['stash', 'list'], clone.dir)) return false;
+  }
+  for (const { dir: own, main, branch } of clones) {
+    if (!main) continue;
+    await git(['worktree', 'remove', '--force', own], main);
+    await git(['branch', '--quiet', '-D', String(branch)], main).catch(() => {});
   }
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   return true;

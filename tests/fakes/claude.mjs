@@ -5,6 +5,7 @@ import path from 'node:path';
 import { work } from './agent.mjs';
 
 const args = process.argv.slice(2);
+if (args.includes('--remote-control') || args[0] === 'auth') await (await import('./claude-app.mjs')).run(args);
 if (args.includes('--version')) { console.log('2.1.355 (Claude Code)'); process.exit(); }
 const flags = {};
 const VALUED = ['--output-format', '--permission-mode', '--settings', '--append-system-prompt', '--allowedTools', '--disallowedTools', '--name', '--session-id', '--resume', '--model'];

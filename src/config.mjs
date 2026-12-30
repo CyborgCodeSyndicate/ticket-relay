@@ -42,7 +42,9 @@ export const DEFAULTS = {
 
 const FEATURE = ['feature.key', 'feature.title'];
 const TASK = [...FEATURE, 'task.key', 'task.title', 'repository'];
-export const PROVIDERS = ['claude', 'codex', 'claude-cloud'];
+export const PROVIDERS = ['claude', 'codex', 'claude-cloud', 'claude-app'];
+/** These use the login of the machine's user: every person has their own user, and runners with a label of their own. */
+export const OWN_LOGIN = ['claude-app'];
 const CHOICES = {
   'slack.commands': ['members', 'owner'],
   'agent.provider': PROVIDERS,

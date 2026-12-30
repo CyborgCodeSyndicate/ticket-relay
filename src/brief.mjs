@@ -9,10 +9,10 @@ export const loadRules = () => fs.readFileSync(new URL('../session-rules.md', im
 const safe = (text) => text.replace(/</g, '&lt;');
 
 /** What the work is; the same text starts a session and rebuilds a lost one. */
-export function describe({ issue, feature, kind, repositories, branch, tasks, elsewhere = false }) {
+export function describe({ issue, feature, kind, repositories, branch, local, tasks, elsewhere = false }) {
   const ticket = (t) => ['<ticket key="' + t.key + '" url="' + t.url + '">', safe(t.summary), '', safe(t.description).slice(0, 20_000), '</ticket>'].join('\n');
   return [
-    'Work branch, already checked out: ' + branch,
+    'Work branch, already checked out: ' + branch + (local ? ' (here it is called ' + local + ')' : ''),
     repositories.length > 1 ? (elsewhere ? 'Repositories: ' : 'Repositories, each in its own folder here: ') + repositories.join(', ') : 'Repository: ' + repositories[0],
     '',
     'From Jira, a description of the work:',

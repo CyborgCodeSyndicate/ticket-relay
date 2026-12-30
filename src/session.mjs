@@ -50,6 +50,7 @@ export async function runSession(context, request) {
   // What a person must fix is said before the lease is taken, so that a running session stays untouched.
   let credential;
   let agentVersion;
+  let loginWarning = null;
   let owner = null;
   /** @type {{name: string, email: string|null, id: string}} */
   let person;
@@ -60,6 +61,7 @@ export async function runSession(context, request) {
     credential = resolveCredential(provider, config.accounts.mode, env.AGENT_CREDENTIAL ?? env[request.secret], request.secret);
     for (const value of [credential.apiKey, ...Object.values(credential.env)]) mask(value);
     agentVersion = provider.version(agentEnv(env, credential, config.agent.env));
+    loginWarning = provider.checkLogin?.(agentEnv(env, credential, config.agent.env), person, host.home) ?? null;
     if (config.slack.commands === 'owner') {
       owner = (await slack.userByEmail(person.email).catch(() => null))?.id;
       if (!owner) throw new Error('Slack knows nobody with the email of ' + person.name + ', and only they may command this session. Add their email under "people".');
@@ -97,6 +99,7 @@ export async function runSession(context, request) {
   let replaced = false; // the ticket has a later run, with a session of its own
   let over = false;
   let asleep = 0;      // since when an agent elsewhere rests, while this bridge goes on listening
+  let link = '';       // where people can open an agent that runs here
   let ready = false; // the channel was read once, so silence means something
   let wake = () => {};
   /** What the agent gets next: a command of a person, or a step of ours. @type {{step: string, text: string, from?: string, ts?: string}[]} */
@@ -120,13 +123,20 @@ export async function runSession(context, request) {
   async function open(sessionId) {
     agent = await provider.open({
       cwd: workspace.cwd, sessionId, title: key + ' ' + issue.summary.slice(0, 60), rules: brief.loadRules(),
-      approvals: config.agent.approvals, args: config.agent.args[provider.id], credential, privateDir: dir,
+      approvals: config.agent.approvals, args: config.agent.args[provider.argsOf ?? provider.id] ?? [], credential, privateDir: dir,
       env: agentEnv(env, credential, config.agent.env),
       dirs: workspace.clones.length > 1 ? workspace.clones.map((clone) => clone.dir) : [],
       task: config.people[person.name]?.cloudTask || config.agent.cloudTask,
       place: { plugin: config.agent.cloudPlugin, title: key + ' ' + issue.summary, key, branch: work.branch, base: config.git.base, repositories: work.repositories, home: home().name, silence: (host.idleMinutes + 60) * 60 },
       news: (reference, message) => leave({ git }, home(), reference, message),
       onApproval: async (what) => { lastActive = Date.now(); const decision = await approvals.ask(what); lastActive = Date.now(); return decision; },
+      onLink: (url) => { if (url !== link) post('[Open the session in the Claude app](' + (link = url) + ')'); },
+      onHeard: (text) => { lastActive = Date.now(); post('**From the app:** ' + text); },
+      onSaid: (text) => {
+        lastActive = Date.now();
+        if (text) post(text).then(() => announce(text));
+        push({ step: 'publish', text: '' });
+      },
       onQuestion: async (text) => {
         lastActive = Date.now();
         await post(text + '\n\nAnswer with `' + prefix + ' <your answer>`.');
@@ -194,12 +204,13 @@ export async function runSession(context, request) {
     // It never began elsewhere: the next try has to say everything again.
     if (provider.elsewhere && !agent.id) preamble = text + '\n\n';
     turnStarted = 0;
+    if (provider.app) approvals.refuse('It was answered in the app.');
     lastActive = Date.now();
     // A session's id can change; one that was cut short is told so when it goes on.
     await save({ agentSession: agent.id, busy: result.status === 'interrupted' && outcome !== null && !closing, cursor: position() });
     if (result.status === 'failed') await post('⚠️ **The agent stopped with an error.** ' + (result.text || 'It gave no reason.') + '\n\nWrite `' + prefix + ' continue` to try again.');
     else if (result.status === 'completed') {
-      if (result.text || !agent.url) await post(result.text);
+      if (result.text || !(agent.url || provider.app)) await post(result.text);
       await announce(result.text);
     } else if (!outcome) await post('Stopped. Write `' + prefix + ' <message>` to go on.');
     // An agent elsewhere has only just heard of it.
@@ -341,6 +352,7 @@ export async function runSession(context, request) {
     agent?.url ? '[Open the session](' + agent.url + ') to see what it does.' : turnStarted ? 'Working for ' + minutes(Date.now() - turnStarted) + (waitingForPeople() ? ', waiting for an answer in this channel.' : '.') : 'Waiting for a command.',
     '- Agent: ' + agentVersion + (person.name ? ', account of ' + person.name : ''),
     '- Branch: `' + work.branch + '` in ' + work.repositories.join(', '),
+    ...(link ? ['- [Open it in the Claude app](' + link + ')'] : []),
     '- Commands in the queue: ' + inbox.length,
     ...(host.runUrl ? ['- [The run on GitHub](' + host.runUrl + ')'] : []),
   ].join('\n');
@@ -390,9 +402,11 @@ export async function runSession(context, request) {
     work = { ...(await loadWork({ ...context, issue, kind })), elsewhere: provider.elsewhere };
     summary = before?.summary ?? '';
     await save({ summary, status: 'running', kind, provider: provider.id, person, run: host.runUrl, begun: before !== null, busy: before?.busy ?? false });
-    workspace = await prepare({ git, server: host.server, dir, repositories: work.repositories, branch: work.branch, base: config.git.base,
+    workspace = await prepare({ git, server: host.server, dir, repositories: work.repositories, branch: work.branch, shared: provider.app ? { folder: path.join(host.home, 'repositories'), key } : null, base: config.git.base,
       // Commits in a public repository carry no email of a person.
       person: host.isPublic() ? { ...person, email: null } : person });
+
+    work.local = workspace.clones[0].branch;
 
     if (kind === 'task' && work.repositories[0] !== host.repository) {
       const own = await published({ git }, workspace.clones[0], CONFIG_PATH);
@@ -414,7 +428,7 @@ export async function runSession(context, request) {
     }
 
     if (!before) {
-      const ts = await post(startMessage({ issue, work, person, version: agentVersion, warning: accountWarning(config.accounts.mode, credential), prefix, host }));
+      const ts = await post(startMessage({ issue, work, person, version: agentVersion, warning: loginWarning ?? accountWarning(config.accounts.mode, credential), prefix, host }));
       seen = ts ?? String(startedAt / 1000);
       await save({ cursor: position() });
       if (work.feature.key !== key && work.feature.state.channel) await post('**' + key + ' · ' + issue.summary + '**: started' + (person.name ? ', run by ' + person.name : '') + '. [Its channel](https://slack.com/app_redirect?channel=' + channel + ').', work.feature.state.channel);
@@ -422,6 +436,7 @@ export async function runSession(context, request) {
       push({ step: 'first', text: brief.firstPrompt(work, commands, skill) });
     } else {
       if (before.status !== 'relaunching') await post('Back again' + (before.status === 'parked' ? '.' : ' after an interruption.'));
+      if (loginWarning) await post('⚠️ ' + loginWarning);
       if (before.busy) push({ step: 'resume', text: brief.resumePrompt() });
     }
     if (issue.state.done) push({ step: 'done', text: brief.donePrompt(provider.elsewhere) });
@@ -432,6 +447,7 @@ export async function runSession(context, request) {
       if (!next) { await new Promise((resolve) => { wake = () => resolve(null); if (inbox.length > 0 || outcome) resolve(null); }); continue; }
       if (Date.now() - startedAt > host.maxHours * 3_600_000) { finish('relaunching', ''); break; }
       const batch = [/** @type {any} */ (inbox.shift())];
+      if (next.step === 'publish') { await publish(); continue; }
       if (next.step === 'sleep') { await fallAsleep(); continue; }
       if (asleep && next.step === 'done') { finish('ended', ''); break; }
       if (asleep) { preamble = await takeOver(); asleep = 0; await save({ asleep }); }
